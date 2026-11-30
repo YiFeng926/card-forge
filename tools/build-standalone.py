@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import io
+import mimetypes
 import os
 import re
 
@@ -24,6 +25,16 @@ def strip_module_syntax(source: str) -> str:
     source = re.sub(r"^import[\s\S]*?from\s+['\"][^'\"]+['\"];\s*", '', source, flags=re.MULTILINE)
     source = re.sub(r'^export\s+', '', source, flags=re.MULTILINE)
     return source
+
+
+def data_url_for(path: str) -> str:
+    mime = mimetypes.guess_type(path)[0] or 'application/octet-stream'
+    if path.endswith('.ttf'):
+        mime = 'font/ttf'
+    elif path.endswith('.otf'):
+        mime = 'font/otf'
+    payload = base64.b64encode(io.open(path, 'rb').read()).decode('ascii')
+    return f'data:{mime};base64,{payload}'
 
 
 def main() -> None:
@@ -46,6 +57,19 @@ const db = {
 """
         parts.append(f'/* ===== {relative} ===== */\n{code.strip()}')
     js = '\n\n'.join(parts)
+
+    # Inline template images and fonts for the file:// build.
+    asset_paths = []
+    for folder, _, filenames in os.walk(os.path.join(ROOT, 'assets')):
+        for filename in filenames:
+            full = os.path.join(folder, filename)
+            relative = './' + os.path.relpath(full, ROOT).replace('\\', '/')
+            asset_paths.append((relative, data_url_for(full)))
+    for relative, encoded in asset_paths:
+        js = js.replace(f"'{relative}'", f"'{encoded}'")
+        css = css.replace(f'url("{relative}")', f'url("{encoded}")')
+    if './assets/' in js or './assets/' in css:
+        raise SystemExit('failed to inline one or more template assets')
 
     svg_icon = read(os.path.join(ROOT, 'icons', 'icon.svg'))
     svg_b64 = base64.b64encode(svg_icon.encode('utf-8')).decode('ascii')

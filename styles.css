@@ -463,8 +463,8 @@ canvas {
   position: relative;
   width: 100%;
   max-width: 452px;
-  aspect-ratio: 2 / 3;
-  border-radius: 19px;
+  aspect-ratio: 886 / 1181;
+  border-radius: 3px;
   overflow: hidden;
   background: #0b0d14;
   box-shadow:
@@ -496,16 +496,6 @@ canvas {
 
 .card-stage.is-dragging canvas {
   cursor: grabbing;
-}
-
-.stage-shine {
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  background: linear-gradient(115deg, rgba(255, 255, 255, 0.12), transparent 24%, transparent 72%, rgba(255, 255, 255, 0.04));
-  mix-blend-mode: screen;
-  opacity: 0.5;
 }
 
 .portrait-hint {
@@ -1628,7 +1618,7 @@ input[type="range"]::-moz-range-thumb {
 .library-thumb {
   position: relative;
   width: 100%;
-  aspect-ratio: 2 / 3;
+  aspect-ratio: 886 / 1181;
   border-radius: 9px;
   overflow: hidden;
   background: #070a10;
@@ -1822,7 +1812,7 @@ input[type="range"]::-moz-range-thumb {
 .export-preview-wrap img {
   width: 100%;
   height: auto;
-  aspect-ratio: 2 / 3;
+  aspect-ratio: 886 / 1181;
   object-fit: contain;
 }
 

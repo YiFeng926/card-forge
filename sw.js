@@ -1,6 +1,6 @@
 /* Card Forge service worker: offline-first shell. */
 
-const CACHE_VERSION = 'card-forge-v2';
+const CACHE_VERSION = 'card-forge-v4';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -15,6 +15,19 @@ const CORE_ASSETS = [
   './icons/icon-512.png',
   './icons/maskable-512.png',
   './icons/apple-touch-icon.png',
+  './assets/bg.png',
+  './assets/bg_2.png',
+  './assets/bg_3.png',
+  './assets/skill.png',
+  './assets/skill_2.png',
+  './assets/skill_3.png',
+  './assets/skill_bg.png',
+  './assets/unique.png',
+  './assets/unique_2.png',
+  './assets/unique_3.png',
+  './assets/unique_bg.png',
+  './assets/fonts/Font1.ttf',
+  './assets/fonts/Number.otf',
 ];
 
 self.addEventListener('install', (event) => {

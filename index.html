@@ -4,13 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#070a10">
-  <meta name="description" content="卡牌工坊：在手机和电脑上制作属于你的角色卡牌。实时预览、自由调整立绘、高清导出，所有内容只保存在本机。">
+  <meta name="description" content="卡牌工坊：原站同款卡牌模板，在手机和电脑上制作角色卡牌。实时预览、透明立绘叠加、原图/缩略图导出，所有内容只保存在本机。">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="卡牌工坊">
   <meta property="og:title" content="卡牌工坊 · Card Forge">
-  <meta property="og:description" content="双端通用的角色卡牌制作工具：实时预览、立绘编辑、高清导出。">
+  <meta property="og:description" content="双端通用的角色卡牌制作工具：原站同款模板、实时预览、透明立绘叠加、原图/缩略图导出。">
   <meta property="og:type" content="website">
   <title>卡牌工坊 · Card Forge</title>
   <link rel="manifest" href="./manifest.webmanifest">
@@ -69,13 +69,12 @@
             <span class="eyebrow">LIVE PREVIEW</span>
             <h1>实时预览</h1>
           </div>
-          <span class="format-chip">2 : 3</span>
+          <span class="format-chip">3 : 4</span>
         </div>
 
         <div class="stage-wrap">
           <div class="card-stage" id="cardStage">
-            <canvas id="cardCanvas" width="768" height="1152" tabindex="0" role="img" aria-label="卡牌预览，可拖动立绘调整位置"></canvas>
-            <div class="stage-shine" aria-hidden="true"></div>
+            <canvas id="cardCanvas" width="886" height="1181" tabindex="0" role="img" aria-label="原版卡牌预览，可拖动立绘调整位置"></canvas>
             <div class="portrait-hint" id="portraitHint" hidden>拖动立绘调整位置 · 滚轮或双指缩放</div>
           </div>
         </div>
@@ -98,14 +97,14 @@
         </div>
 
         <div class="spec-grid">
-          <div class="spec"><strong>1024 × 1536</strong><span>标准 PNG</span></div>
-          <div class="spec"><strong>2048 × 3072</strong><span>高清导出</span></div>
+          <div class="spec"><strong>886 × 1181</strong><span>原图 PNG</span></div>
+          <div class="spec"><strong>443 × 591</strong><span>缩略图</span></div>
           <div class="spec"><strong>本地存储</strong><span>不上传服务器</span></div>
         </div>
 
         <p class="preview-tip">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5a6.5 6.5 0 0 0-3.7 11.8c.5.4.8 1 .8 1.6v.6h5.8v-.6c0-.6.3-1.2.8-1.6A6.5 6.5 0 0 0 12 3.5ZM9.5 20h5M10.5 17.5v2.5m3-2.5v2.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
-          上传立绘后可直接在卡面上拖动、缩放；所有内容都会自动保存在本机。
+          卡面 1:1 使用原站模板；透明背景 PNG 立绘效果最佳，所有内容自动保存在本机。
         </p>
       </aside>
 
@@ -126,7 +125,7 @@
               <span class="step-no">01</span>
               <div>
                 <h3 id="panel-template">模板与等级</h3>
-                <p>稀有度决定卡框、配色与技能徽记</p>
+                <p>原站同款卡框、徽记与字体，切换等级立即换色</p>
               </div>
             </div>
             <div class="rarity-picker" role="radiogroup" aria-label="卡牌等级">
@@ -153,7 +152,7 @@
               <span class="step-no">02</span>
               <div>
                 <h3 id="panel-artwork">人物立绘</h3>
-                <p>建议使用竖图，上传后可在卡面上自由取景</p>
+                <p>推荐透明背景 PNG；默认按卡面宽度 50% 叠加，可自由调整</p>
               </div>
             </div>
 
@@ -164,7 +163,7 @@
                   <svg viewBox="0 0 24 24"><path d="M12 16V6m0 0 3.5 3.5M12 6 8.5 9.5M5 15v3.5h14V15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
                 </span>
                 <strong>点击上传立绘</strong>
-                <span>JPG / PNG / WebP · 也可以拖入图片</span>
+                <span>PNG 透明底 / JPG / WebP · 也可以拖入图片</span>
               </div>
               <div class="portrait-preview" id="portraitPreview" hidden>
                 <img id="portraitThumb" alt="已上传的立绘预览">
@@ -181,8 +180,8 @@
               </div>
               <div class="range-row">
                 <label for="portraitZoom">缩放</label>
-                <input type="range" id="portraitZoom" min="1" max="3" step="0.01" value="1">
-                <output id="portraitZoomValue" for="portraitZoom">100%</output>
+                <input type="range" id="portraitZoom" min="0.1" max="2" step="0.01" value="0.5">
+                <output id="portraitZoomValue" for="portraitZoom">50%</output>
               </div>
               <p class="field-hint">在卡面上单指拖动 / 鼠标拖动调整位置，滚轮或双指缩放。</p>
             </div>
@@ -234,18 +233,18 @@
 
             <div class="stat-editors">
               <div class="stat-editor">
-                <div class="stat-title"><span class="stat-ico heart"></span><strong>生命</strong><small>0–99</small></div>
+                <div class="stat-title"><span class="stat-ico heart"></span><strong>生命</strong><small>0–9</small></div>
                 <div class="stepper">
                   <button type="button" data-step="-1" data-target="fieldHp" aria-label="生命减一">−</button>
-                  <input type="number" id="fieldHp" min="0" max="99" step="1" value="0" inputmode="numeric">
+                  <input type="number" id="fieldHp" min="0" max="9" step="1" value="0" inputmode="numeric">
                   <button type="button" data-step="1" data-target="fieldHp" aria-label="生命加一">+</button>
                 </div>
               </div>
               <div class="stat-editor">
-                <div class="stat-title"><span class="stat-ico sword"></span><strong>战斗</strong><small>0–99</small></div>
+                <div class="stat-title"><span class="stat-ico sword"></span><strong>战斗</strong><small>0–9</small></div>
                 <div class="stepper">
                   <button type="button" data-step="-1" data-target="fieldAtk" aria-label="战斗减一">−</button>
-                  <input type="number" id="fieldAtk" min="0" max="99" step="1" value="0" inputmode="numeric">
+                  <input type="number" id="fieldAtk" min="0" max="9" step="1" value="0" inputmode="numeric">
                   <button type="button" data-step="1" data-target="fieldAtk" aria-label="战斗加一">+</button>
                 </div>
               </div>
@@ -285,7 +284,7 @@
 
           <div class="editor-footer">
             <p>作品仅保存在当前设备的浏览器中。清理浏览器数据会同时删除草稿，建议完成卡牌后及时导出 PNG。</p>
-            <p class="credit">界面与渲染为独立实现 · 功能灵感来自公开的桌游卡牌 DIY 工具</p>
+            <p class="credit">卡面模板、素材与字体来自原工具，版权归原权利人；本应用仅供个人学习交流，请勿商用。</p>
           </div>
         </form>
       </section>
@@ -354,17 +353,17 @@
       <div class="export-body">
         <div class="export-preview-wrap">
           <img id="exportPreview" alt="导出的卡牌预览">
-          <div class="export-generating" id="exportGenerating"><span class="spinner"></span>正在渲染高清卡面…</div>
+          <div class="export-generating" id="exportGenerating"><span class="spinner"></span>正在渲染原图尺寸…</div>
         </div>
         <div class="export-info">
           <p class="export-name" id="exportName">未命名角色</p>
           <p class="export-file" id="exportFile">card-forge-untitled.png</p>
           <div class="export-specs">
-            <span>PNG</span><span>sRGB</span><span>2:3</span>
+            <span>PNG</span><span>sRGB</span><span>886 : 1181</span>
           </div>
           <div class="export-actions">
-            <button class="btn btn-primary btn-block" type="button" id="downloadHdBtn" disabled>下载高清 PNG <small>2048 × 3072</small></button>
-            <button class="btn btn-outline btn-block" type="button" id="downloadStdBtn" disabled>下载标准 PNG <small>1024 × 1536</small></button>
+            <button class="btn btn-primary btn-block" type="button" id="downloadHdBtn" disabled>下载原图 PNG <small>886 × 1181</small></button>
+            <button class="btn btn-outline btn-block" type="button" id="downloadStdBtn" disabled>下载缩略图 PNG <small>443 × 591</small></button>
             <button class="btn btn-subtle btn-block" type="button" id="shareBtn" hidden>分享 / 存到相册</button>
             <button class="btn btn-subtle btn-block" type="button" id="copyBtn">复制图片</button>
           </div>
@@ -404,8 +403,8 @@
           <h3>三步做一张卡</h3>
           <ol class="help-steps">
             <li><span>1</span><p><strong>选等级、填角色：</strong>选择 SR / SSR / UR 模板，输入姓名、编号、种类与属性。</p></li>
-            <li><span>2</span><p><strong>上传立绘并取景：</strong>在卡面上拖动图片调整位置，滚轮或双指缩放。没有立绘也能用内置的档案风格。</p></li>
-            <li><span>3</span><p><strong>导出 PNG：</strong>用高清尺寸打印或收藏，标准尺寸适合桌游模拟器与社交平台。</p></li>
+            <li><span>2</span><p><strong>上传透明底立绘：</strong>在卡面上拖动图片调整位置，滚轮或双指缩放。默认 50% 宽度叠加，透明背景 PNG 效果最佳。</p></li>
+            <li><span>3</span><p><strong>导出 PNG：</strong>原图 886×1181 适合打印与收藏，缩略图 443×591 适合桌游模拟器与社交平台。</p></li>
           </ol>
         </section>
         <section>
@@ -417,7 +416,7 @@
         <section>
           <h3>关于保存与隐私</h3>
           <p>卡牌、立绘和草稿全部保存在当前浏览器的 IndexedDB 中，不会上传到服务器。清理浏览器网站数据会删除草稿，请及时导出。</p>
-          <p>导出的图片是普通 PNG，可用于个人创作与桌游原型。请勿使用未经授权的官方插画或受版权保护的素材。</p>
+          <p>导出的图片是普通 PNG，可用于个人创作与桌游原型。卡面模板与字体来自原工具，仅供个人学习交流；请勿使用未经授权的官方插画或受版权保护的素材。</p>
         </section>
         <section>
           <h3>常见问题</h3>

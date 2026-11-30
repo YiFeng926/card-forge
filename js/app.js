@@ -17,12 +17,22 @@ import {
   isMobileViewport,
   isStandalone,
 } from './utils.js';
-import { renderCard, preloadPortrait, isPortraitCached, renderThumbnail, invalidatePortrait, THEMES } from './render.js';
+import {
+  renderCard,
+  preloadPortrait,
+  isPortraitCached,
+  renderThumbnail,
+  invalidatePortrait,
+  loadTemplateAssets,
+  loadCardFonts,
+  CARD_SIZE,
+  THEMES,
+} from './render.js';
 import * as db from './db.js';
 
-const CARD_W = 1024;
-const CARD_H = 1536;
-const PREVIEW_SCALE = 0.75;
+const CARD_W = CARD_SIZE.width;
+const CARD_H = CARD_SIZE.height;
+const PREVIEW_SCALE = 1;
 const SKILL_LIMIT = 2;
 const DESCRIPTION_WARN_LENGTH = 86;
 
@@ -50,8 +60,8 @@ const state = {
   storageWarned: false,
   preloadedPortrait: null,
   portraitLoading: null,
-  exportStd: null,
-  exportHd: null,
+  exportOriginal: null,
+  exportThumb: null,
   exportBusy: false,
   modalStack: [],
   modalFocusStack: [],
@@ -95,8 +105,8 @@ function normalizeCard(raw = {}) {
     number: String(raw.number || '').slice(0, 14),
     level,
     category: String(raw.category || '').slice(0, 4),
-    hp: clamp(Number.isFinite(Number(raw.hp)) ? Number(raw.hp) : 0, 0, 99),
-    atk: clamp(Number.isFinite(Number(raw.atk)) ? Number(raw.atk) : 0, 0, 99),
+    hp: clamp(Number.isFinite(Number(raw.hp)) ? Number(raw.hp) : 0, 0, 9),
+    atk: clamp(Number.isFinite(Number(raw.atk)) ? Number(raw.atk) : 0, 0, 9),
     skills: Array.isArray(raw.skills) ? raw.skills.slice(0, SKILL_LIMIT).map(normalizeSkill) : [],
     ultimate: raw.ultimate ? normalizeSkill(raw.ultimate) : null,
     portrait: typeof raw.portrait === 'string' && raw.portrait ? raw.portrait : null,
@@ -104,7 +114,7 @@ function normalizeCard(raw = {}) {
       x: clamp(Number.isFinite(Number(position.x)) ? Number(position.x) : 50, 0, 100),
       y: clamp(Number.isFinite(Number(position.y)) ? Number(position.y) : 50, 0, 100),
     },
-    portraitScale: clamp(Number(raw.portraitScale) || 1, 1, 3),
+    portraitScale: clamp(Number(raw.portraitScale) || 0.5, 0.1, 2),
     createdAt: raw.createdAt || now,
     updatedAt: raw.updatedAt || now,
     thumb: typeof raw.thumb === 'string' ? raw.thumb : null,
@@ -116,7 +126,7 @@ function createBlankCard() {
   return normalizeCard({
     id: uid(),
     name: '',
-    number: 'NO. —',
+    number: '',
     level: 'SR',
     category: '',
     hp: 0,
@@ -125,39 +135,7 @@ function createBlankCard() {
     ultimate: null,
     portrait: null,
     portraitPosition: { x: 50, y: 50 },
-    portraitScale: 1,
-  });
-}
-
-function createDemoCard() {
-  return normalizeCard({
-    id: uid(),
-    name: '夜见 岚',
-    number: 'NO. 001',
-    level: 'SR',
-    category: '魂灵',
-    hp: 6,
-    atk: 7,
-    skills: [
-      {
-        name: '夜幕低语',
-        type: 'active',
-        description: '回合开始时，若场上没有其他魂灵，抽一张牌并恢复 1 点生命。',
-      },
-      {
-        name: '回声之刃',
-        type: 'passive',
-        description: '每次受到攻击后，对攻击者造成 1 点伤害。',
-      },
-    ],
-    ultimate: {
-      name: '万籁俱寂',
-      type: 'active',
-      description: '将所有敌方单位的攻击力降为 0，直到回合结束。',
-    },
-    portrait: null,
-    portraitPosition: { x: 50, y: 50 },
-    portraitScale: 1,
+    portraitScale: 0.5,
   });
 }
 
@@ -207,8 +185,8 @@ function ensurePortraitLoaded() {
 }
 
 function invalidateExport() {
-  state.exportStd = null;
-  state.exportHd = null;
+  state.exportOriginal = null;
+  state.exportThumb = null;
 }
 
 function markChanged({ render = true, save = true } = {}) {
@@ -503,9 +481,13 @@ async function compressPortrait(file) {
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(image, 0, 0, width, height);
 
+    const mayHaveAlpha = file.type === 'image/png' || file.type === 'image/webp' || file.type === 'image/svg+xml';
     let dataUrl = canvas.toDataURL('image/webp', 0.9);
     if (!dataUrl.startsWith('data:image/webp')) {
-      dataUrl = canvas.toDataURL('image/jpeg', 0.88);
+      // Keep PNG transparency on browsers that cannot encode WebP.
+      dataUrl = mayHaveAlpha
+        ? canvas.toDataURL('image/png')
+        : canvas.toDataURL('image/jpeg', 0.88);
     }
     // Keep very large data URLs from silently filling the whole quota.
     if (dataUrl.length > 6_500_000) {
@@ -514,7 +496,13 @@ async function compressPortrait(file) {
       smaller.width = Math.max(1, Math.round(width * scale));
       smaller.height = Math.max(1, Math.round(height * scale));
       smaller.getContext('2d').drawImage(canvas, 0, 0, smaller.width, smaller.height);
-      dataUrl = smaller.toDataURL('image/webp', 0.82);
+      let smallerData = smaller.toDataURL('image/webp', 0.82);
+      if (!smallerData.startsWith('data:image/webp')) {
+        smallerData = mayHaveAlpha
+          ? smaller.toDataURL('image/png')
+          : smaller.toDataURL('image/jpeg', 0.84);
+      }
+      dataUrl = smallerData;
     }
     return dataUrl;
   } finally {
@@ -540,7 +528,7 @@ async function ingestPortraitFile(file) {
     if (previousPortrait) invalidatePortrait(previousPortrait);
     state.card.portrait = dataUrl;
     state.card.portraitPosition = { x: 50, y: 50 };
-    state.card.portraitScale = 1;
+    state.card.portraitScale = 0.5;
     state.preloadedPortrait = null;
     state.portraitLoading = null;
     await preloadPortrait(dataUrl);
@@ -562,10 +550,10 @@ function removePortrait() {
     state.preloadedPortrait = null;
     state.portraitLoading = null;
     state.card.portraitPosition = { x: 50, y: 50 };
-    state.card.portraitScale = 1;
+    state.card.portraitScale = 0.5;
     syncPortraitUI();
     markChanged();
-    showToast('已移除立绘，恢复内置档案画面');
+    showToast('已移除立绘，恢复原版模板底图');
   };
   askConfirm({
     title: '移除人物立绘？',
@@ -578,9 +566,9 @@ function removePortrait() {
 function resetPortrait() {
   if (!state.card.portrait) return;
   state.card.portraitPosition = { x: 50, y: 50 };
-  state.card.portraitScale = 1;
-  portraitZoom.value = '1';
-  portraitZoomValue.textContent = '100%';
+  state.card.portraitScale = 0.5;
+  portraitZoom.value = '0.5';
+  portraitZoomValue.textContent = '50%';
   markChanged();
   showToast('构图已复位');
 }
@@ -595,7 +583,7 @@ function revealPortraitHint() {
 
 function updatePortraitZoom(value) {
   if (!state.card) return;
-  state.card.portraitScale = clamp(Number(value) || 1, 1, 3);
+  state.card.portraitScale = clamp(Number(value) || 0.5, 0.1, 2);
   portraitZoomValue.textContent = `${Math.round(state.card.portraitScale * 100)}%`;
   markChanged();
 }
@@ -645,8 +633,8 @@ function installCanvasGestures() {
       const distance = pointDistance(points[0], points[1]);
       const nextScale = clamp(
         gesture.pinchStartScale * (distance / gesture.pinchStartDistance),
-        1,
-        3,
+        0.1,
+        2,
       );
       state.card.portraitScale = nextScale;
       portraitZoom.value = String(nextScale);
@@ -659,8 +647,8 @@ function installCanvasGestures() {
     const rect = previewCanvas.getBoundingClientRect();
     const dx = event.clientX - gesture.startPoint.x;
     const dy = event.clientY - gesture.startPoint.y;
-    const x = clamp(gesture.startPosition.x + (dx / (rect.width * 0.952)) * 100, 0, 100);
-    const y = clamp(gesture.startPosition.y + (dy / (rect.height * 0.868)) * 100, 0, 100);
+    const x = clamp(gesture.startPosition.x + (dx / rect.width) * 100, 0, 100);
+    const y = clamp(gesture.startPosition.y + (dy / rect.height) * 100, 0, 100);
     state.card.portraitPosition = { x, y };
     markChanged();
   });
@@ -690,8 +678,8 @@ function installCanvasGestures() {
   previewCanvas.addEventListener('wheel', (event) => {
     if (!state.card?.portrait) return;
     event.preventDefault();
-    const delta = event.deltaY > 0 ? -0.06 : 0.06;
-    const next = clamp(state.card.portraitScale + delta, 1, 3);
+    const delta = event.deltaY > 0 ? -0.05 : 0.05;
+    const next = clamp(state.card.portraitScale + delta, 0.1, 2);
     state.card.portraitScale = next;
     portraitZoom.value = String(next);
     portraitZoomValue.textContent = `${Math.round(next * 100)}%`;
@@ -719,9 +707,9 @@ function installCanvasGestures() {
     } else if (event.key === 'ArrowDown') {
       state.card.portraitPosition.y = clamp(state.card.portraitPosition.y + step, 0, 100);
     } else if (event.key === '+' || event.key === '=') {
-      state.card.portraitScale = clamp(state.card.portraitScale + 0.08, 1, 3);
+      state.card.portraitScale = clamp(state.card.portraitScale + 0.05, 0.1, 2);
     } else if (event.key === '-' || event.key === '_') {
-      state.card.portraitScale = clamp(state.card.portraitScale - 0.08, 1, 3);
+      state.card.portraitScale = clamp(state.card.portraitScale - 0.05, 0.1, 2);
     } else {
       handled = false;
     }
@@ -795,11 +783,11 @@ async function initializeCard() {
       card = await loadCardById(currentId);
       loadedFromStorage = Boolean(card);
     }
-    if (!card) card = createDemoCard();
+    if (!card) card = createBlankCard();
   } catch (error) {
     console.error(error);
     state.storageAvailable = false;
-    card = createDemoCard();
+    card = createBlankCard();
     setTimeout(() => showToast('浏览器本地存储不可用，本次修改不会被保存', 'error', 4200), 600);
   }
   state.card = card;
@@ -837,20 +825,22 @@ async function openExportModal() {
   showModal('exportModal', $('#exportBtn'));
   const generating = $('#exportGenerating');
   const preview = $('#exportPreview');
-  const hdBtn = $('#downloadHdBtn');
-  const stdBtn = $('#downloadStdBtn');
+  const originalBtn = $('#downloadHdBtn');
+  const thumbBtn = $('#downloadStdBtn');
   const shareBtn = $('#shareBtn');
   const copyBtn = $('#copyBtn');
   const name = String(state.card.name || '').trim() || '未命名角色';
 
+  state.exportBusy = false;
   generating.hidden = false;
+  generating.innerHTML = '<span class="spinner"></span>正在渲染原图尺寸…';
   preview.removeAttribute('src');
-  hdBtn.disabled = true;
-  stdBtn.disabled = true;
+  originalBtn.disabled = true;
+  thumbBtn.disabled = true;
   shareBtn.hidden = !navigator.share;
   copyBtn.hidden = !(navigator.clipboard && window.ClipboardItem);
   $('#exportName').textContent = name;
-  $('#exportFile').textContent = exportFilename('-hd');
+  $('#exportFile').textContent = exportFilename('');
   $('#exportHint').textContent = isMobileViewport()
     ? '手机上也可以长按上方预览图，直接保存到相册或分享。'
     : '所有导出都在本机完成。若下载被浏览器拦截，可右键上方图片另存为。';
@@ -858,32 +848,40 @@ async function openExportModal() {
   await new Promise((resolve) => setTimeout(resolve, 40));
 
   try {
-    const std = await buildExportCanvas(1);
-    state.exportStd = std;
-    preview.src = std.toDataURL('image/jpeg', 0.92);
-    generating.hidden = true;
-    stdBtn.disabled = false;
+    const original = await buildExportCanvas(1);
+    state.exportOriginal = original;
 
-    const hd = await buildExportCanvas(2);
-    state.exportHd = hd;
-    hdBtn.disabled = false;
-    $('#exportFile').textContent = exportFilename('-hd');
-    state.exportBusy = false;
+    // Match the source tool: generate the thumbnail by high-quality downscaling
+    // the finished original instead of rendering the text at half resolution.
+    const thumb = document.createElement('canvas');
+    thumb.width = Math.round(CARD_W * 0.5);
+    thumb.height = Math.round(CARD_H * 0.5);
+    const thumbContext = thumb.getContext('2d');
+    thumbContext.imageSmoothingEnabled = true;
+    thumbContext.imageSmoothingQuality = 'high';
+    thumbContext.drawImage(original, 0, 0, thumb.width, thumb.height);
+    state.exportThumb = thumb;
+
+    preview.src = original.toDataURL('image/jpeg', 0.92);
+    generating.hidden = true;
+    originalBtn.disabled = false;
+    thumbBtn.disabled = false;
+    $('#exportFile').textContent = exportFilename('');
   } catch (error) {
     console.error(error);
     generating.innerHTML = '<span class="spinner"></span>渲染失败，请重试';
-    showToast('高清卡面生成失败，请稍后重试', 'error');
+    showToast('卡面生成失败，请稍后重试', 'error');
   }
 }
 
 async function downloadExport(kind) {
-  const canvas = kind === 'hd' ? state.exportHd : state.exportStd;
+  const canvas = kind === 'thumb' ? state.exportThumb : state.exportOriginal;
   if (!canvas || state.exportBusy) return;
   state.exportBusy = true;
   try {
     const blob = await toBlob(canvas, 'image/png');
-    downloadBlob(blob, exportFilename(kind === 'hd' ? '-hd' : ''));
-    showToast(kind === 'hd' ? '高清 PNG 已开始下载' : 'PNG 已开始下载');
+    downloadBlob(blob, exportFilename(kind === 'thumb' ? '-thumb' : ''));
+    showToast(kind === 'thumb' ? '缩略图 PNG 已开始下载' : '原图 PNG 已开始下载');
   } catch (error) {
     console.error(error);
     showToast('下载失败，请长按预览图保存', 'error');
@@ -893,9 +891,9 @@ async function downloadExport(kind) {
 }
 
 async function shareExport() {
-  if (!state.exportStd) return;
+  if (!state.exportOriginal) return;
   try {
-    const blob = await toBlob(state.exportStd, 'image/png');
+    const blob = await toBlob(state.exportOriginal, 'image/png');
     const file = new File([blob], exportFilename(''), { type: 'image/png' });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
       await navigator.share({
@@ -916,9 +914,9 @@ async function shareExport() {
 }
 
 async function copyExport() {
-  if (!state.exportStd) return;
+  if (!state.exportOriginal) return;
   try {
-    const blob = await toBlob(state.exportStd, 'image/png');
+    const blob = await toBlob(state.exportOriginal, 'image/png');
     await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
     showToast('卡牌图片已复制到剪贴板');
   } catch (error) {
@@ -1431,7 +1429,7 @@ function bindEditorEvents() {
     button.addEventListener('click', () => {
       const input = document.getElementById(button.dataset.target);
       if (!input) return;
-      const next = clamp((Number(input.value) || 0) + Number(button.dataset.step), 0, 99);
+      const next = clamp((Number(input.value) || 0) + Number(button.dataset.step), 0, 9);
       input.value = String(next);
       normalizeStatInput(input, button.dataset.target === 'fieldHp' ? 'hp' : 'atk');
     });
@@ -1498,8 +1496,8 @@ function bindEditorEvents() {
     }
   });
 
-  $('#downloadHdBtn').addEventListener('click', () => downloadExport('hd'));
-  $('#downloadStdBtn').addEventListener('click', () => downloadExport('std'));
+  $('#downloadHdBtn').addEventListener('click', () => downloadExport('original'));
+  $('#downloadStdBtn').addEventListener('click', () => downloadExport('thumb'));
   $('#shareBtn').addEventListener('click', shareExport);
   $('#copyBtn').addEventListener('click', copyExport);
 
@@ -1560,14 +1558,14 @@ function handleStatInput(input, key) {
   let value = Number(raw);
   if (!Number.isFinite(value)) value = 0;
   if (value < 0) value = 0;
-  if (value > 99) value = 99;
+  if (value > 9) value = 9;
   state.card[key] = Math.round(value);
   if (String(state.card[key]) !== raw) input.value = String(state.card[key]);
   markChanged();
 }
 
 function normalizeStatInput(input, key) {
-  const value = clamp(Number(input.value) || 0, 0, 99);
+  const value = clamp(Number(input.value) || 0, 0, 9);
   state.card[key] = Math.round(value);
   input.value = String(state.card[key]);
   markChanged();
@@ -1634,13 +1632,21 @@ function registerServiceWorker() {
 /* Boot                                                                */
 /* ------------------------------------------------------------------ */
 
-function init() {
+async function init() {
   installModalEvents();
   bindEditorEvents();
   installCanvasGestures();
   setupInstall();
   registerServiceWorker();
-  initializeCard();
+
+  try {
+    await Promise.all([loadTemplateAssets(), loadCardFonts()]);
+  } catch (error) {
+    console.error(error);
+    showToast('模板素材加载失败，请刷新页面或检查资源文件', 'error', 5000);
+  }
+
+  await initializeCard();
 
   // Keep time labels fresh while the app is open.
   setInterval(() => {
