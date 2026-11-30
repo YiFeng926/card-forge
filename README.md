@@ -35,6 +35,23 @@
 
 ![导出弹窗](./docs/preview-export.png)
 
+## 本地可分享的 Windows 软件
+
+免安装便携版位于：
+
+```text
+desktop\release\卡牌工坊-Windows-x64\
+desktop\release\卡牌工坊-Windows-x64.zip   (约 153 MB)
+```
+
+双击 `卡牌工坊.exe` 即可运行，不需要网络、不需要 Node/Python，也不依赖本机浏览器。把 zip 发给别人，解压后即可使用；压缩包内也附带了 `手机端-卡牌工坊.html`。
+
+- 数据位置：`%APPDATA%\CardForge`
+- 系统要求：Windows 10 / 11 x64
+- 软件未签名，首次运行可能出现 SmartScreen 提示
+- 桌面版使用 Electron 45，构建说明见 [`desktop/README.md`](./desktop/README.md)
+- 压缩包 SHA-256：`A5B35FD5F4DB1F6CF47877CF09187B25AA9D211C9D3E10DF348A0D56D3D9E894`
+
 ## 最快开始
 
 ### 方式一：单文件离线版（推荐给只想马上用的人）
@@ -94,6 +111,7 @@ card-forge/
 ├── sw.js                      # 离线 Service Worker
 ├── server.mjs                 # 零依赖本地静态服务器
 ├── 启动卡牌工坊.cmd           # Windows 一键启动
+├── desktop/                    # Windows 本地版（Electron 外壳 + 构建脚本）
 ├── dist/
 │   ├── 卡牌工坊.html          # 单文件离线版（中文名）
 │   └── card-forge.html        # 单文件离线版（英文名）

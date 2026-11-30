@@ -1,0 +1,10 @@
+{
+  "name": "card-forge-desktop",
+  "productName": "卡牌工坊",
+  "version": "1.0.0",
+  "description": "卡牌工坊 · 本地桌面版",
+  "main": "main.js",
+  "private": true,
+  "license": "UNLICENSED",
+  "author": "Card Forge"
+}
