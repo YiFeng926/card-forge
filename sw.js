@@ -1,6 +1,6 @@
 /* Card Forge service worker: offline-first shell. */
 
-const CACHE_VERSION = 'card-forge-v4';
+const CACHE_VERSION = 'card-forge-v6';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -26,6 +26,12 @@ const CORE_ASSETS = [
   './assets/unique_2.png',
   './assets/unique_3.png',
   './assets/unique_bg.png',
+  './assets/header_overlay_sr.png',
+  './assets/header_overlay_ssr.png',
+  './assets/header_overlay_ur.png',
+  './assets/stats_overlay_sr.png',
+  './assets/stats_overlay_ssr.png',
+  './assets/stats_overlay_ur.png',
   './assets/fonts/Font1.ttf',
   './assets/fonts/Number.otf',
 ];

@@ -44,16 +44,22 @@ const ASSETS = {
     background: './assets/bg.png',
     skillIcon: './assets/skill.png',
     uniqueIcon: './assets/unique.png',
+    headerOverlay: './assets/header_overlay_sr.png',
+    statsOverlay: './assets/stats_overlay_sr.png',
   },
   SSR: {
     background: './assets/bg_2.png',
     skillIcon: './assets/skill_2.png',
     uniqueIcon: './assets/unique_2.png',
+    headerOverlay: './assets/header_overlay_ssr.png',
+    statsOverlay: './assets/stats_overlay_ssr.png',
   },
   UR: {
     background: './assets/bg_3.png',
     skillIcon: './assets/skill_3.png',
     uniqueIcon: './assets/unique_3.png',
+    headerOverlay: './assets/header_overlay_ur.png',
+    statsOverlay: './assets/stats_overlay_ur.png',
   },
   shared: {
     skillBackground: './assets/skill_bg.png',
@@ -297,6 +303,17 @@ export function renderCard(canvas, card, { scale = 1 } = {}) {
     const x = (clamp(Number(position.x) || 50, 0, 100) / 100) * width - portraitWidth / 2;
     const y = (clamp(Number(position.y) || 50, 0, 100) / 100) * height - portraitHeight / 2;
     ctx.drawImage(portrait, x, y, portraitWidth, portraitHeight);
+  }
+
+  // The source tool paints the portrait after the baked-in card UI, which
+  // hides the header and stat chips. Re-apply just those UI layers here so the
+  // portrait sits between the background and the frame, not above the labels.
+  // With no portrait we skip the overlays, keeping the blank template pixel-exact.
+  if (portrait && data.portrait) {
+    const headerOverlay = getTemplateAsset(levelAssets.headerOverlay);
+    const statsOverlay = getTemplateAsset(levelAssets.statsOverlay);
+    if (headerOverlay) ctx.drawImage(headerOverlay, 0, 0, width, height);
+    if (statsOverlay) ctx.drawImage(statsOverlay, 0, 0, width, height);
   }
 
   ctx.textAlign = 'center';
