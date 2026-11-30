@@ -1,0 +1,1657 @@
+/* Card Forge application shell and editor logic. */
+
+import {
+  $,
+  $$,
+  clamp,
+  uid,
+  debounce,
+  rafThrottle,
+  escapeHTML,
+  sanitizeFilename,
+  formatRelativeTime,
+  formatClock,
+  loadImage,
+  toBlob,
+  downloadBlob,
+  isMobileViewport,
+  isStandalone,
+} from './utils.js';
+import { renderCard, preloadPortrait, isPortraitCached, renderThumbnail, invalidatePortrait, THEMES } from './render.js';
+import * as db from './db.js';
+
+const CARD_W = 1024;
+const CARD_H = 1536;
+const PREVIEW_SCALE = 0.75;
+const SKILL_LIMIT = 2;
+const DESCRIPTION_WARN_LENGTH = 86;
+
+const previewCanvas = $('#cardCanvas');
+const cardStage = $('#cardStage');
+const portraitHint = $('#portraitHint');
+const saveLine = $('.save-line');
+const saveStatus = $('#saveStatus');
+const savedTime = $('#savedTime');
+const portraitInput = $('#portraitInput');
+const portraitDrop = $('#portraitDrop');
+const portraitEmpty = $('#portraitEmpty');
+const portraitPreview = $('#portraitPreview');
+const portraitThumb = $('#portraitThumb');
+const portraitControls = $('#portraitControls');
+const portraitZoom = $('#portraitZoom');
+const portraitZoomValue = $('#portraitZoomValue');
+
+const state = {
+  card: null,
+  saving: false,
+  saveError: false,
+  lastSavedAt: null,
+  storageAvailable: true,
+  storageWarned: false,
+  preloadedPortrait: null,
+  portraitLoading: null,
+  exportStd: null,
+  exportHd: null,
+  exportBusy: false,
+  modalStack: [],
+  modalFocusStack: [],
+  confirmCallback: null,
+  installPrompt: null,
+};
+
+const gesture = {
+  pointers: new Map(),
+  dragging: false,
+  startPoint: null,
+  startPosition: null,
+  pinchStartDistance: 0,
+  pinchStartScale: 1,
+  moved: false,
+};
+
+let renderQueued = false;
+let hintTimer = null;
+
+/* ------------------------------------------------------------------ */
+/* Data helpers                                                        */
+/* ------------------------------------------------------------------ */
+
+function normalizeSkill(raw = {}) {
+  return {
+    id: raw.id || uid(),
+    name: String(raw.name || '').slice(0, 14),
+    type: raw.type === 'passive' ? 'passive' : 'active',
+    description: String(raw.description || '').slice(0, 120),
+  };
+}
+
+function normalizeCard(raw = {}) {
+  const now = Date.now();
+  const level = THEMES[raw.level] ? raw.level : 'SR';
+  const position = raw.portraitPosition || {};
+  return {
+    id: raw.id || uid(),
+    name: String(raw.name || '').slice(0, 16),
+    number: String(raw.number || '').slice(0, 14),
+    level,
+    category: String(raw.category || '').slice(0, 4),
+    hp: clamp(Number.isFinite(Number(raw.hp)) ? Number(raw.hp) : 0, 0, 99),
+    atk: clamp(Number.isFinite(Number(raw.atk)) ? Number(raw.atk) : 0, 0, 99),
+    skills: Array.isArray(raw.skills) ? raw.skills.slice(0, SKILL_LIMIT).map(normalizeSkill) : [],
+    ultimate: raw.ultimate ? normalizeSkill(raw.ultimate) : null,
+    portrait: typeof raw.portrait === 'string' && raw.portrait ? raw.portrait : null,
+    portraitPosition: {
+      x: clamp(Number.isFinite(Number(position.x)) ? Number(position.x) : 50, 0, 100),
+      y: clamp(Number.isFinite(Number(position.y)) ? Number(position.y) : 50, 0, 100),
+    },
+    portraitScale: clamp(Number(raw.portraitScale) || 1, 1, 3),
+    createdAt: raw.createdAt || now,
+    updatedAt: raw.updatedAt || now,
+    thumb: typeof raw.thumb === 'string' ? raw.thumb : null,
+    thumbUpdatedAt: Number(raw.thumbUpdatedAt) || 0,
+  };
+}
+
+function createBlankCard() {
+  return normalizeCard({
+    id: uid(),
+    name: '',
+    number: 'NO. —',
+    level: 'SR',
+    category: '',
+    hp: 0,
+    atk: 0,
+    skills: [],
+    ultimate: null,
+    portrait: null,
+    portraitPosition: { x: 50, y: 50 },
+    portraitScale: 1,
+  });
+}
+
+function createDemoCard() {
+  return normalizeCard({
+    id: uid(),
+    name: '夜见 岚',
+    number: 'NO. 001',
+    level: 'SR',
+    category: '魂灵',
+    hp: 6,
+    atk: 7,
+    skills: [
+      {
+        name: '夜幕低语',
+        type: 'active',
+        description: '回合开始时，若场上没有其他魂灵，抽一张牌并恢复 1 点生命。',
+      },
+      {
+        name: '回声之刃',
+        type: 'passive',
+        description: '每次受到攻击后，对攻击者造成 1 点伤害。',
+      },
+    ],
+    ultimate: {
+      name: '万籁俱寂',
+      type: 'active',
+      description: '将所有敌方单位的攻击力降为 0，直到回合结束。',
+    },
+    portrait: null,
+    portraitPosition: { x: 50, y: 50 },
+    portraitScale: 1,
+  });
+}
+
+function cloneCard(card) {
+  return normalizeCard(JSON.parse(JSON.stringify(card)));
+}
+
+function meaningfulSkill(skill) {
+  return Boolean(skill && (String(skill.name || '').trim() || String(skill.description || '').trim()));
+}
+
+/* ------------------------------------------------------------------ */
+/* Rendering                                                           */
+/* ------------------------------------------------------------------ */
+
+function renderPreviewNow() {
+  if (!state.card) return;
+  renderCard(previewCanvas, state.card, { scale: PREVIEW_SCALE });
+  if (cardStage) cardStage.dataset.level = state.card.level;
+}
+
+const queueRender = rafThrottle(renderPreviewNow);
+
+function ensurePortraitLoaded() {
+  if (!state.card || !state.card.portrait) return;
+  const source = state.card.portrait;
+  if (isPortraitCached(source)) {
+    state.preloadedPortrait = source;
+    state.portraitLoading = null;
+    return;
+  }
+  if (state.portraitLoading === source) return;
+  state.portraitLoading = source;
+  preloadPortrait(source)
+    .then(() => {
+      state.preloadedPortrait = source;
+      state.portraitLoading = null;
+      queueRender();
+    })
+    .catch(() => {
+      if (state.card && state.card.portrait === source) {
+        state.preloadedPortrait = null;
+        state.portraitLoading = null;
+        showToast('立绘读取失败，请换一张图片试试', 'error');
+      }
+    });
+}
+
+function invalidateExport() {
+  state.exportStd = null;
+  state.exportHd = null;
+}
+
+function markChanged({ render = true, save = true } = {}) {
+  if (!state.card) return;
+  invalidateExport();
+  if (render) {
+    ensurePortraitLoaded();
+    queueRender();
+  }
+  if (save) scheduleSave();
+}
+
+/* ------------------------------------------------------------------ */
+/* UI sync                                                             */
+/* ------------------------------------------------------------------ */
+
+function setInputValue(element, value) {
+  if (element && element.value !== String(value ?? '')) element.value = String(value ?? '');
+}
+
+function updateNameCount() {
+  const count = Array.from(state.card?.name || '').length;
+  $('#nameCount').textContent = `${count}/16`;
+  const numberCount = Array.from(state.card?.number || '').length;
+  $('#numberCount').textContent = `${numberCount}/14`;
+}
+
+function updateLevelButtons() {
+  $$('.rarity-option').forEach((button) => {
+    const active = button.dataset.level === state.card.level;
+    button.classList.toggle('is-active', active);
+    button.setAttribute('aria-checked', String(active));
+  });
+  if (state.card) {
+    document.documentElement.style.setProperty('--card-accent', THEMES[state.card.level].accent);
+  }
+}
+
+function updateCategoryChips() {
+  const category = String(state.card?.category || '');
+  $$('.choice-chip').forEach((chip) => {
+    chip.classList.toggle('is-active', chip.dataset.category === category);
+  });
+}
+
+function syncPortraitUI() {
+  const hasPortrait = Boolean(state.card.portrait);
+  portraitEmpty.hidden = hasPortrait;
+  portraitPreview.hidden = !hasPortrait;
+  portraitControls.hidden = !hasPortrait;
+  cardStage.classList.toggle('has-portrait', hasPortrait);
+  if (hasPortrait) {
+    portraitThumb.src = state.card.portrait;
+    portraitZoom.value = String(state.card.portraitScale);
+    portraitZoomValue.textContent = `${Math.round(state.card.portraitScale * 100)}%`;
+    portraitDrop.setAttribute('aria-label', '更换人物立绘');
+  } else {
+    portraitThumb.removeAttribute('src');
+    portraitDrop.setAttribute('aria-label', '点击上传人物立绘');
+  }
+}
+
+function updateSaveUI() {
+  if (!state.card) {
+    saveStatus.textContent = '正在准备画布…';
+    return;
+  }
+  saveLine.classList.toggle('is-saving', state.saving);
+  saveLine.classList.toggle('is-error', state.saveError);
+  if (state.saving) {
+    saveStatus.textContent = '正在保存…';
+    savedTime.textContent = '';
+  } else if (state.saveError) {
+    saveStatus.textContent = '保存失败';
+    savedTime.textContent = '请检查浏览器存储空间';
+  } else if (state.lastSavedAt) {
+    saveStatus.textContent = '已自动保存';
+    savedTime.textContent = `本地 ${formatClock(state.lastSavedAt)}`;
+  } else {
+    saveStatus.textContent = '修改会自动保存';
+    savedTime.textContent = '';
+  }
+}
+
+function syncForm() {
+  const card = state.card;
+  if (!card) return;
+  setInputValue($('#fieldName'), card.name);
+  setInputValue($('#fieldNumber'), card.number);
+  setInputValue($('#fieldCategory'), card.category);
+  setInputValue($('#fieldHp'), card.hp);
+  setInputValue($('#fieldAtk'), card.atk);
+  updateNameCount();
+  updateLevelButtons();
+  updateCategoryChips();
+  syncPortraitUI();
+  renderSkillsEditor();
+  renderUltimateEditor();
+  updateSaveUI();
+  ensurePortraitLoaded();
+  queueRender();
+}
+
+function syncAll() {
+  syncForm();
+  updateLibraryCount();
+}
+
+/* ------------------------------------------------------------------ */
+/* Skills editor                                                       */
+/* ------------------------------------------------------------------ */
+
+function renderSkillsEditor() {
+  const list = $('#skillsList');
+  const empty = $('#skillsEmpty');
+  const addButton = $('#addSkillBtn');
+  if (!state.card) return;
+
+  list.innerHTML = '';
+  state.card.skills.forEach((skill, index) => {
+    const article = document.createElement('article');
+    article.className = 'skill-editor';
+    article.dataset.skillId = skill.id;
+    article.innerHTML = `
+      <header class="skill-editor-head">
+        <span class="skill-editor-index">技能 ${index + 1}</span>
+        <button class="text-btn danger-text" type="button" data-remove-skill>移除</button>
+      </header>
+      <div class="field-grid skill-fields">
+        <label class="field field-name">
+          <span class="field-label">技能名称<small class="skill-name-count">${Array.from(skill.name).length}/14</small></span>
+          <input type="text" data-skill-field="name" maxlength="14" placeholder="例如：夜幕低语" spellcheck="false" value="${escapeHTML(skill.name)}">
+        </label>
+        <label class="field field-type">
+          <span class="field-label">类型</span>
+          <select data-skill-field="type">
+            <option value="active"${skill.type === 'active' ? ' selected' : ''}>主动</option>
+            <option value="passive"${skill.type === 'passive' ? ' selected' : ''}>被动</option>
+          </select>
+        </label>
+      </div>
+      <label class="field">
+        <span class="field-label">技能描述<small class="skill-desc-count">${Array.from(skill.description).length}/120</small></span>
+        <textarea data-skill-field="description" rows="2" maxlength="120" placeholder="描述技能触发的时机与效果…">${escapeHTML(skill.description)}</textarea>
+      </label>
+      <p class="inline-warning" data-skill-warning${Array.from(skill.description).length > DESCRIPTION_WARN_LENGTH ? '' : ' hidden'}>描述过长时，卡面上会自动截断显示。</p>
+    `;
+    list.appendChild(article);
+  });
+
+  empty.hidden = state.card.skills.length > 0;
+  addButton.disabled = state.card.skills.length >= SKILL_LIMIT;
+  addButton.innerHTML = state.card.skills.length >= SKILL_LIMIT
+    ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>已达技能上限'
+    : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>添加技能';
+  $('#skillCount').textContent = `${state.card.skills.length}/${SKILL_LIMIT}`;
+}
+
+function addSkill() {
+  if (state.card.skills.length >= SKILL_LIMIT) {
+    showToast('一张卡最多添加 2 个技能', 'error');
+    return;
+  }
+  state.card.skills.push(normalizeSkill({ name: '', type: 'active', description: '' }));
+  renderSkillsEditor();
+  markChanged();
+  const rows = $$('.skill-editor');
+  const last = rows[rows.length - 1];
+  last?.querySelector('[data-skill-field="name"]')?.focus();
+}
+
+function removeSkill(id) {
+  const skill = state.card.skills.find((item) => item.id === id);
+  if (!skill) return;
+  const remove = () => {
+    state.card.skills = state.card.skills.filter((item) => item.id !== id);
+    renderSkillsEditor();
+    markChanged();
+  };
+  if (meaningfulSkill(skill)) {
+    askConfirm({
+      title: '移除这个技能？',
+      message: '技能内容会从当前卡牌中删除，此操作不可撤销。',
+      confirmLabel: '移除技能',
+      onConfirm: remove,
+    });
+  } else {
+    remove();
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Ultimate editor                                                     */
+/* ------------------------------------------------------------------ */
+
+function renderUltimateEditor() {
+  const container = $('#ultimateField');
+  const ultimate = state.card?.ultimate;
+  const count = $('#ultimateCount');
+  if (count) count.textContent = `${ultimate ? 1 : 0}/1`;
+  if (!ultimate) {
+    container.innerHTML = `
+      <div class="ultimate-empty">
+        <div><strong>还没有绝技</strong><span>为角色添加一个压轴能力</span></div>
+        <button class="btn btn-outline btn-sm" type="button" data-add-ultimate>添加绝技</button>
+      </div>
+    `;
+    return;
+  }
+
+  container.innerHTML = `
+    <div class="ultimate-editor" data-ultimate-editor>
+      <header class="ultimate-editor-head">
+        <span class="ultimate-editor-index">绝技</span>
+        <button class="text-btn danger-text" type="button" data-remove-ultimate>移除</button>
+      </header>
+      <div class="field-grid skill-fields">
+        <label class="field field-name">
+          <span class="field-label">绝技名称<small class="ultimate-name-count">${Array.from(ultimate.name).length}/14</small></span>
+          <input type="text" data-ultimate-field="name" maxlength="14" placeholder="例如：万籁俱寂" spellcheck="false" value="${escapeHTML(ultimate.name)}">
+        </label>
+        <label class="field field-type">
+          <span class="field-label">类型</span>
+          <select data-ultimate-field="type">
+            <option value="active"${ultimate.type === 'active' ? ' selected' : ''}>主动</option>
+            <option value="passive"${ultimate.type === 'passive' ? ' selected' : ''}>被动</option>
+          </select>
+        </label>
+      </div>
+      <label class="field">
+        <span class="field-label">绝技描述<small class="ultimate-desc-count">${Array.from(ultimate.description).length}/120</small></span>
+        <textarea data-ultimate-field="description" rows="2" maxlength="120" placeholder="描述绝技的触发条件与效果…">${escapeHTML(ultimate.description)}</textarea>
+      </label>
+      <p class="inline-warning" data-ultimate-warning${Array.from(ultimate.description).length > DESCRIPTION_WARN_LENGTH ? '' : ' hidden'}>描述过长时，卡面上会自动截断显示。</p>
+    </div>
+  `;
+}
+
+function addUltimate() {
+  if (state.card.ultimate) {
+    showToast('每个角色只能有一个绝技', 'error');
+    return;
+  }
+  state.card.ultimate = normalizeSkill({ name: '', type: 'active', description: '' });
+  renderUltimateEditor();
+  markChanged();
+  $('[data-ultimate-field="name"]')?.focus();
+}
+
+function removeUltimate() {
+  if (!state.card.ultimate) return;
+  const remove = () => {
+    state.card.ultimate = null;
+    renderUltimateEditor();
+    markChanged();
+  };
+  if (meaningfulSkill(state.card.ultimate)) {
+    askConfirm({
+      title: '移除这个绝技？',
+      message: '绝技内容会从当前卡牌中删除，此操作不可撤销。',
+      confirmLabel: '移除绝技',
+      onConfirm: remove,
+    });
+  } else {
+    remove();
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Portrait handling                                                   */
+/* ------------------------------------------------------------------ */
+
+function openPortraitPicker() {
+  portraitInput.value = '';
+  portraitInput.click();
+}
+
+async function compressPortrait(file) {
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const image = await loadImage(objectUrl);
+    if (!image.naturalWidth || !image.naturalHeight) throw new Error('image has no dimensions');
+    const maxDimension = 1800;
+    const ratio = Math.min(1, maxDimension / Math.max(image.naturalWidth, image.naturalHeight));
+    const width = Math.max(1, Math.round(image.naturalWidth * ratio));
+    const height = Math.max(1, Math.round(image.naturalHeight * ratio));
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(image, 0, 0, width, height);
+
+    let dataUrl = canvas.toDataURL('image/webp', 0.9);
+    if (!dataUrl.startsWith('data:image/webp')) {
+      dataUrl = canvas.toDataURL('image/jpeg', 0.88);
+    }
+    // Keep very large data URLs from silently filling the whole quota.
+    if (dataUrl.length > 6_500_000) {
+      const smaller = document.createElement('canvas');
+      const scale = 1400 / Math.max(width, height);
+      smaller.width = Math.max(1, Math.round(width * scale));
+      smaller.height = Math.max(1, Math.round(height * scale));
+      smaller.getContext('2d').drawImage(canvas, 0, 0, smaller.width, smaller.height);
+      dataUrl = smaller.toDataURL('image/webp', 0.82);
+    }
+    return dataUrl;
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+async function ingestPortraitFile(file) {
+  if (!file) return;
+  if (!file.type.startsWith('image/')) {
+    showToast('请选择图片文件（JPG / PNG / WebP）', 'error');
+    return;
+  }
+  if (file.size > 22 * 1024 * 1024) {
+    showToast('图片超过 22MB，请压缩后再上传', 'error');
+    return;
+  }
+
+  const previousPortrait = state.card.portrait;
+  showToast('正在处理立绘…');
+  try {
+    const dataUrl = await compressPortrait(file);
+    if (previousPortrait) invalidatePortrait(previousPortrait);
+    state.card.portrait = dataUrl;
+    state.card.portraitPosition = { x: 50, y: 50 };
+    state.card.portraitScale = 1;
+    state.preloadedPortrait = null;
+    state.portraitLoading = null;
+    await preloadPortrait(dataUrl);
+    syncPortraitUI();
+    markChanged();
+    revealPortraitHint();
+    showToast('立绘已上传，可在卡面上拖动取景');
+  } catch (error) {
+    console.error(error);
+    showToast('图片处理失败，请换一张图片试试', 'error');
+  }
+}
+
+function removePortrait() {
+  if (!state.card.portrait) return;
+  const remove = () => {
+    invalidatePortrait(state.card.portrait);
+    state.card.portrait = null;
+    state.preloadedPortrait = null;
+    state.portraitLoading = null;
+    state.card.portraitPosition = { x: 50, y: 50 };
+    state.card.portraitScale = 1;
+    syncPortraitUI();
+    markChanged();
+    showToast('已移除立绘，恢复内置档案画面');
+  };
+  askConfirm({
+    title: '移除人物立绘？',
+    message: '当前取景位置和缩放也会一并清除，可用「更换图片」重新上传。',
+    confirmLabel: '移除立绘',
+    onConfirm: remove,
+  });
+}
+
+function resetPortrait() {
+  if (!state.card.portrait) return;
+  state.card.portraitPosition = { x: 50, y: 50 };
+  state.card.portraitScale = 1;
+  portraitZoom.value = '1';
+  portraitZoomValue.textContent = '100%';
+  markChanged();
+  showToast('构图已复位');
+}
+
+function revealPortraitHint() {
+  portraitHint.hidden = false;
+  clearTimeout(hintTimer);
+  hintTimer = setTimeout(() => {
+    portraitHint.hidden = true;
+  }, 4200);
+}
+
+function updatePortraitZoom(value) {
+  if (!state.card) return;
+  state.card.portraitScale = clamp(Number(value) || 1, 1, 3);
+  portraitZoomValue.textContent = `${Math.round(state.card.portraitScale * 100)}%`;
+  markChanged();
+}
+
+/* ------------------------------------------------------------------ */
+/* Canvas gestures                                                     */
+/* ------------------------------------------------------------------ */
+
+function canvasPoint(event) {
+  return { x: event.clientX, y: event.clientY };
+}
+
+function pointDistance(a, b) {
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+function installCanvasGestures() {
+  previewCanvas.addEventListener('pointerdown', (event) => {
+    if (!state.card?.portrait) return;
+    if (event.button !== undefined && event.button !== 0 && event.pointerType === 'mouse') return;
+    event.preventDefault();
+    previewCanvas.setPointerCapture?.(event.pointerId);
+    gesture.pointers.set(event.pointerId, canvasPoint(event));
+    gesture.moved = false;
+
+    if (gesture.pointers.size === 1) {
+      gesture.dragging = true;
+      gesture.startPoint = canvasPoint(event);
+      gesture.startPosition = { ...state.card.portraitPosition };
+      cardStage.classList.add('is-dragging');
+    } else if (gesture.pointers.size === 2) {
+      const points = Array.from(gesture.pointers.values());
+      gesture.pinchStartDistance = pointDistance(points[0], points[1]);
+      gesture.pinchStartScale = state.card.portraitScale;
+      gesture.dragging = false;
+    }
+  });
+
+  previewCanvas.addEventListener('pointermove', (event) => {
+    if (!state.card?.portrait || !gesture.pointers.has(event.pointerId)) return;
+    event.preventDefault();
+    gesture.pointers.set(event.pointerId, canvasPoint(event));
+    gesture.moved = true;
+
+    if (gesture.pointers.size >= 2 && gesture.pinchStartDistance > 0) {
+      const points = Array.from(gesture.pointers.values()).slice(0, 2);
+      const distance = pointDistance(points[0], points[1]);
+      const nextScale = clamp(
+        gesture.pinchStartScale * (distance / gesture.pinchStartDistance),
+        1,
+        3,
+      );
+      state.card.portraitScale = nextScale;
+      portraitZoom.value = String(nextScale);
+      portraitZoomValue.textContent = `${Math.round(nextScale * 100)}%`;
+      markChanged();
+      return;
+    }
+
+    if (!gesture.dragging || !gesture.startPoint || !gesture.startPosition) return;
+    const rect = previewCanvas.getBoundingClientRect();
+    const dx = event.clientX - gesture.startPoint.x;
+    const dy = event.clientY - gesture.startPoint.y;
+    const x = clamp(gesture.startPosition.x + (dx / (rect.width * 0.952)) * 100, 0, 100);
+    const y = clamp(gesture.startPosition.y + (dy / (rect.height * 0.868)) * 100, 0, 100);
+    state.card.portraitPosition = { x, y };
+    markChanged();
+  });
+
+  const endPointer = (event) => {
+    if (!gesture.pointers.has(event.pointerId)) return;
+    gesture.pointers.delete(event.pointerId);
+    if (gesture.pointers.size === 0) {
+      gesture.dragging = false;
+      gesture.startPoint = null;
+      gesture.startPosition = null;
+      gesture.pinchStartDistance = 0;
+      cardStage.classList.remove('is-dragging');
+    } else if (gesture.pointers.size === 1 && state.card?.portrait) {
+      const remaining = Array.from(gesture.pointers.values())[0];
+      gesture.dragging = true;
+      gesture.startPoint = { ...remaining };
+      gesture.startPosition = { ...state.card.portraitPosition };
+      gesture.pinchStartDistance = 0;
+    }
+  };
+
+  previewCanvas.addEventListener('pointerup', endPointer);
+  previewCanvas.addEventListener('pointercancel', endPointer);
+  previewCanvas.addEventListener('lostpointercapture', endPointer);
+
+  previewCanvas.addEventListener('wheel', (event) => {
+    if (!state.card?.portrait) return;
+    event.preventDefault();
+    const delta = event.deltaY > 0 ? -0.06 : 0.06;
+    const next = clamp(state.card.portraitScale + delta, 1, 3);
+    state.card.portraitScale = next;
+    portraitZoom.value = String(next);
+    portraitZoomValue.textContent = `${Math.round(next * 100)}%`;
+    markChanged();
+  }, { passive: false });
+
+  previewCanvas.addEventListener('click', () => {
+    if (!state.card?.portrait && !gesture.moved) openPortraitPicker();
+  });
+
+  previewCanvas.addEventListener('dblclick', () => {
+    if (state.card?.portrait) resetPortrait();
+  });
+
+  previewCanvas.addEventListener('keydown', (event) => {
+    if (!state.card?.portrait) return;
+    const step = event.shiftKey ? 6 : 2;
+    let handled = true;
+    if (event.key === 'ArrowLeft') {
+      state.card.portraitPosition.x = clamp(state.card.portraitPosition.x - step, 0, 100);
+    } else if (event.key === 'ArrowRight') {
+      state.card.portraitPosition.x = clamp(state.card.portraitPosition.x + step, 0, 100);
+    } else if (event.key === 'ArrowUp') {
+      state.card.portraitPosition.y = clamp(state.card.portraitPosition.y - step, 0, 100);
+    } else if (event.key === 'ArrowDown') {
+      state.card.portraitPosition.y = clamp(state.card.portraitPosition.y + step, 0, 100);
+    } else if (event.key === '+' || event.key === '=') {
+      state.card.portraitScale = clamp(state.card.portraitScale + 0.08, 1, 3);
+    } else if (event.key === '-' || event.key === '_') {
+      state.card.portraitScale = clamp(state.card.portraitScale - 0.08, 1, 3);
+    } else {
+      handled = false;
+    }
+    if (handled) {
+      event.preventDefault();
+      portraitZoom.value = String(state.card.portraitScale);
+      portraitZoomValue.textContent = `${Math.round(state.card.portraitScale * 100)}%`;
+      markChanged();
+    }
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Save / load                                                         */
+/* ------------------------------------------------------------------ */
+
+async function saveNow({ quiet = false } = {}) {
+  if (!state.card) return;
+  if (!state.storageAvailable) {
+    if (!quiet) showToast('当前浏览器不支持本地存储，卡牌不会被保存', 'error');
+    return;
+  }
+  const firstSave = !state.lastSavedAt;
+  state.saving = true;
+  state.saveError = false;
+  updateSaveUI();
+  try {
+    state.card.updatedAt = Date.now();
+    await db.saveCard(state.card);
+    await db.setMeta('currentId', state.card.id);
+    state.lastSavedAt = state.card.updatedAt;
+    state.saving = false;
+    state.saveError = false;
+    updateSaveUI();
+    if (firstSave) {
+      updateLibraryCount();
+      db.requestPersistence().catch(() => {});
+    }
+    if (!quiet) showToast('已保存到本机卡库');
+  } catch (error) {
+    console.error(error);
+    state.saving = false;
+    state.saveError = true;
+    updateSaveUI();
+    if (!state.storageWarned) {
+      state.storageWarned = true;
+      showToast('保存失败：浏览器存储空间可能已满，请先导出卡牌', 'error', 4200);
+    }
+  }
+}
+
+const scheduleSave = debounce(() => saveNow({ quiet: true }), 420);
+
+async function loadCardById(id) {
+  if (!id) return null;
+  try {
+    const stored = await db.getCard(id);
+    return stored ? normalizeCard(stored) : null;
+  } catch (error) {
+    console.error(error);
+    return null;
+  }
+}
+
+async function initializeCard() {
+  let card = null;
+  let loadedFromStorage = false;
+  try {
+    const currentId = await db.getMeta('currentId');
+    if (currentId) {
+      card = await loadCardById(currentId);
+      loadedFromStorage = Boolean(card);
+    }
+    if (!card) card = createDemoCard();
+  } catch (error) {
+    console.error(error);
+    state.storageAvailable = false;
+    card = createDemoCard();
+    setTimeout(() => showToast('浏览器本地存储不可用，本次修改不会被保存', 'error', 4200), 600);
+  }
+  state.card = card;
+  if (loadedFromStorage) state.lastSavedAt = card.updatedAt;
+  syncAll();
+  if (state.storageAvailable) {
+    if (loadedFromStorage) updateLibraryCount();
+    else await saveNow({ quiet: true });
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Export                                                              */
+/* ------------------------------------------------------------------ */
+
+async function buildExportCanvas(scale) {
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(CARD_W * scale);
+  canvas.height = Math.round(CARD_H * scale);
+  if (state.card.portrait) {
+    await preloadPortrait(state.card.portrait).catch(() => null);
+  }
+  renderCard(canvas, state.card, { scale });
+  return canvas;
+}
+
+function exportFilename(suffix = '') {
+  const name = sanitizeFilename(state.card?.name || '未命名角色');
+  const level = state.card?.level || 'SR';
+  return `卡牌工坊-${name}-${level}${suffix}.png`;
+}
+
+async function openExportModal() {
+  if (!state.card) return;
+  showModal('exportModal', $('#exportBtn'));
+  const generating = $('#exportGenerating');
+  const preview = $('#exportPreview');
+  const hdBtn = $('#downloadHdBtn');
+  const stdBtn = $('#downloadStdBtn');
+  const shareBtn = $('#shareBtn');
+  const copyBtn = $('#copyBtn');
+  const name = String(state.card.name || '').trim() || '未命名角色';
+
+  generating.hidden = false;
+  preview.removeAttribute('src');
+  hdBtn.disabled = true;
+  stdBtn.disabled = true;
+  shareBtn.hidden = !navigator.share;
+  copyBtn.hidden = !(navigator.clipboard && window.ClipboardItem);
+  $('#exportName').textContent = name;
+  $('#exportFile').textContent = exportFilename('-hd');
+  $('#exportHint').textContent = isMobileViewport()
+    ? '手机上也可以长按上方预览图，直接保存到相册或分享。'
+    : '所有导出都在本机完成。若下载被浏览器拦截，可右键上方图片另存为。';
+
+  await new Promise((resolve) => setTimeout(resolve, 40));
+
+  try {
+    const std = await buildExportCanvas(1);
+    state.exportStd = std;
+    preview.src = std.toDataURL('image/jpeg', 0.92);
+    generating.hidden = true;
+    stdBtn.disabled = false;
+
+    const hd = await buildExportCanvas(2);
+    state.exportHd = hd;
+    hdBtn.disabled = false;
+    $('#exportFile').textContent = exportFilename('-hd');
+    state.exportBusy = false;
+  } catch (error) {
+    console.error(error);
+    generating.innerHTML = '<span class="spinner"></span>渲染失败，请重试';
+    showToast('高清卡面生成失败，请稍后重试', 'error');
+  }
+}
+
+async function downloadExport(kind) {
+  const canvas = kind === 'hd' ? state.exportHd : state.exportStd;
+  if (!canvas || state.exportBusy) return;
+  state.exportBusy = true;
+  try {
+    const blob = await toBlob(canvas, 'image/png');
+    downloadBlob(blob, exportFilename(kind === 'hd' ? '-hd' : ''));
+    showToast(kind === 'hd' ? '高清 PNG 已开始下载' : 'PNG 已开始下载');
+  } catch (error) {
+    console.error(error);
+    showToast('下载失败，请长按预览图保存', 'error');
+  } finally {
+    state.exportBusy = false;
+  }
+}
+
+async function shareExport() {
+  if (!state.exportStd) return;
+  try {
+    const blob = await toBlob(state.exportStd, 'image/png');
+    const file = new File([blob], exportFilename(''), { type: 'image/png' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({
+        files: [file],
+        title: state.card.name || '我的卡牌',
+        text: '用卡牌工坊制作的角色卡牌',
+      });
+    } else {
+      downloadBlob(blob, exportFilename(''));
+      showToast('当前浏览器不支持直接分享，已开始下载');
+    }
+  } catch (error) {
+    if (error?.name !== 'AbortError') {
+      console.error(error);
+      showToast('分享失败，可长按预览图保存', 'error');
+    }
+  }
+}
+
+async function copyExport() {
+  if (!state.exportStd) return;
+  try {
+    const blob = await toBlob(state.exportStd, 'image/png');
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+    showToast('卡牌图片已复制到剪贴板');
+  } catch (error) {
+    console.error(error);
+    showToast('复制失败，请使用下载按钮', 'error');
+  }
+}
+
+async function openZoom() {
+  const img = $('#zoomImage');
+  try {
+    if (state.card?.portrait) {
+      await preloadPortrait(state.card.portrait).catch(() => null);
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = CARD_W;
+    canvas.height = CARD_H;
+    renderCard(canvas, state.card, { scale: 1 });
+    img.src = canvas.toDataURL('image/jpeg', 0.95);
+    showModal('zoomModal', $('#focusPreviewBtn'));
+  } catch (error) {
+    console.error(error);
+    showToast('大图生成失败', 'error');
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Library                                                             */
+/* ------------------------------------------------------------------ */
+
+function updateLibraryCount(count) {
+  const badge = $('#libraryCount');
+  if (typeof count === 'number') {
+    badge.textContent = String(count);
+    return;
+  }
+  db.countCards().then((value) => {
+    badge.textContent = String(value || 0);
+  }).catch(() => {});
+}
+
+async function refreshLibraryThumbnail(card) {
+  if (card.thumb && card.thumbUpdatedAt >= card.updatedAt) return card.thumb;
+  try {
+    const thumb = await renderThumbnail(card, 300);
+    card.thumb = thumb;
+    card.thumbUpdatedAt = card.updatedAt;
+    await db.saveCard(card);
+    return thumb;
+  } catch (error) {
+    console.error(error);
+    return null;
+  }
+}
+
+function libraryTileHTML(card) {
+  const name = card.name || '未命名角色';
+  const thumb = card.thumb || '';
+  const current = state.card?.id === card.id;
+  return `
+    <article class="library-tile${current ? ' is-current' : ''}" data-library-id="${card.id}">
+      <div class="library-thumb">
+        ${thumb ? `<img src="${thumb}" alt="${escapeHTML(name)}的卡面缩略图" loading="lazy">` : '<div class="library-thumb-placeholder">渲染中…</div>'}
+        <span class="library-level">${escapeHTML(card.level)}</span>
+        <button class="library-open" type="button" data-open-card="${card.id}" aria-label="打开 ${escapeHTML(name)}"></button>
+        <div class="library-actions">
+          <button class="mini-icon-btn" type="button" data-duplicate-card="${card.id}" aria-label="复制 ${escapeHTML(name)}" title="复制">
+            <svg viewBox="0 0 24 24"><rect x="8" y="8" width="11" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h2" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+          </button>
+          <button class="mini-icon-btn danger" type="button" data-delete-card="${card.id}" aria-label="删除 ${escapeHTML(name)}" title="删除">
+            <svg viewBox="0 0 24 24"><path d="M5 7h14M9 7V5h6v2m-8 0 1 12h8l1-12M10 11v4m4-4v4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="library-meta">
+        <p class="library-name">${escapeHTML(name)}</p>
+        <p class="library-sub">${escapeHTML(card.category || '未分类')} · ${formatRelativeTime(card.updatedAt)}</p>
+      </div>
+    </article>
+  `;
+}
+
+async function openLibrary() {
+  await saveNow({ quiet: true });
+  showModal('libraryModal', $('#libraryBtn'));
+  const grid = $('#libraryGrid');
+  const empty = $('#libraryEmpty');
+  grid.innerHTML = '<div class="library-loading"><span class="spinner"></span>正在读取本机卡库…</div>';
+  empty.hidden = true;
+  $('#clearLibraryBtn').hidden = true;
+
+  let cards = [];
+  try {
+    cards = await db.getAllCards();
+  } catch (error) {
+    console.error(error);
+    grid.innerHTML = '';
+    empty.hidden = false;
+    showToast('本机卡库读取失败', 'error');
+    return;
+  }
+  state.libraryCards = cards;
+  updateLibraryCount(cards.length);
+  renderLibrary(cards);
+  updateStorageFooter();
+}
+
+function renderLibrary(cards) {
+  const grid = $('#libraryGrid');
+  const empty = $('#libraryEmpty');
+  if (!cards.length) {
+    grid.innerHTML = '';
+    empty.hidden = false;
+    $('#clearLibraryBtn').hidden = true;
+    $('#libraryFootNote').textContent = '所有卡牌仅保存在本机';
+    return;
+  }
+  empty.hidden = true;
+  grid.innerHTML = cards.map(libraryTileHTML).join('') + `
+    <button class="library-new-tile" type="button" data-new-card>
+      <span class="library-new-plus" aria-hidden="true">+</span>
+      <strong>新建卡牌</strong>
+      <small>从空白模板开始</small>
+    </button>
+  `;
+  $('#clearLibraryBtn').hidden = false;
+
+  const pending = cards.filter((card) => !card.thumb || card.thumbUpdatedAt < card.updatedAt);
+  if (!pending.length) return;
+
+  let cursor = 0;
+  const applyThumb = (card, thumb) => {
+    if (!thumb) return;
+    const image = grid.querySelector(`[data-library-id="${card.id}"] img`);
+    if (image) {
+      image.src = thumb;
+      return;
+    }
+    const placeholder = grid.querySelector(`[data-library-id="${card.id}"] .library-thumb-placeholder`);
+    if (placeholder) {
+      const img = document.createElement('img');
+      img.src = thumb;
+      img.alt = `${card.name || '未命名角色'}的卡面缩略图`;
+      placeholder.replaceWith(img);
+    }
+  };
+
+  const worker = async () => {
+    while (cursor < pending.length) {
+      const card = pending[cursor];
+      cursor += 1;
+      const thumb = await refreshLibraryThumbnail(card);
+      applyThumb(card, thumb);
+    }
+  };
+
+  // Limit concurrent thumbnail renders so a large local library cannot lock up
+  // the main thread or hold every portrait in memory at once.
+  Promise.all(Array.from({ length: Math.min(3, pending.length) }, worker)).catch((error) => {
+    console.error(error);
+  });
+}
+
+async function updateStorageFooter() {
+  const note = $('#libraryFootNote');
+  const estimate = await db.estimateStorage();
+  if (estimate && estimate.usage) {
+    const mb = (estimate.usage / 1024 / 1024).toFixed(1);
+    note.textContent = `所有卡牌仅保存在本机 · 已用约 ${mb} MB`;
+  }
+}
+
+async function loadCardAndEdit(id) {
+  await saveNow({ quiet: true });
+  const card = await loadCardById(id);
+  if (!card) {
+    showToast('这张卡牌不存在或已被删除', 'error');
+    return;
+  }
+  state.card = card;
+  state.preloadedPortrait = null;
+  state.portraitLoading = null;
+  state.lastSavedAt = card.updatedAt;
+  invalidateExport();
+  try {
+    await db.setMeta('currentId', card.id);
+  } catch (error) {
+    console.error(error);
+  }
+  syncAll();
+  closeModal('libraryModal');
+  closeModal('confirmModal');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  showToast('已打开这张卡牌');
+}
+
+async function newBlankCard() {
+  await saveNow({ quiet: true });
+  const card = createBlankCard();
+  state.card = card;
+  state.preloadedPortrait = null;
+  state.portraitLoading = null;
+  state.lastSavedAt = null;
+  invalidateExport();
+  if (state.storageAvailable) {
+    try {
+      await db.saveCard(card);
+      await db.setMeta('currentId', card.id);
+      state.lastSavedAt = card.updatedAt;
+      updateLibraryCount();
+    } catch (error) {
+      console.error(error);
+    }
+  }
+  syncAll();
+  closeModal('libraryModal');
+  closeModal('confirmModal');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  $('#fieldName')?.focus();
+  showToast('已新建空白卡牌');
+}
+
+async function duplicateCard(id) {
+  const source = await loadCardById(id);
+  if (!source) return;
+  const copy = cloneCard(source);
+  copy.id = uid();
+  copy.name = `${source.name || '未命名角色'} 副本`.slice(0, 16);
+  copy.createdAt = Date.now();
+  copy.updatedAt = Date.now();
+  copy.thumb = null;
+  copy.thumbUpdatedAt = 0;
+  try {
+    await db.saveCard(copy);
+    showToast('已创建副本');
+    const cards = await db.getAllCards();
+    state.libraryCards = cards;
+    updateLibraryCount(cards.length);
+    renderLibrary(cards);
+  } catch (error) {
+    console.error(error);
+    showToast('复制失败，请检查存储空间', 'error');
+  }
+}
+
+function deleteCardById(id) {
+  const card = state.libraryCards.find((item) => item.id === id);
+  askConfirm({
+    title: '删除这张卡牌？',
+    message: `「${card?.name || '未命名角色'}」将从本机卡库中永久删除，建议先导出成品。`,
+    confirmLabel: '永久删除',
+    onConfirm: async () => {
+      try {
+        await db.deleteCard(id);
+        let cards = await db.getAllCards();
+        if (state.card?.id === id) {
+          if (cards.length) {
+            const next = cards[0];
+            state.card = normalizeCard(next);
+            state.lastSavedAt = next.updatedAt;
+            await db.setMeta('currentId', next.id);
+          } else {
+            const blank = createBlankCard();
+            await db.saveCard(blank);
+            await db.setMeta('currentId', blank.id);
+            state.card = blank;
+            state.lastSavedAt = blank.updatedAt;
+            cards = [blank];
+          }
+          state.preloadedPortrait = null;
+          state.portraitLoading = null;
+          syncAll();
+        }
+        state.libraryCards = cards;
+        updateLibraryCount(cards.length);
+        renderLibrary(cards);
+        closeModal('confirmModal');
+        showToast('卡牌已删除');
+      } catch (error) {
+        console.error(error);
+        showToast('删除失败，请稍后重试', 'error');
+      }
+    },
+  });
+}
+
+function clearLibrary() {
+  askConfirm({
+    title: '清空整个卡库？',
+    message: '所有卡牌和立绘都会从当前浏览器中永久删除。此操作无法撤销，请确认已完成导出。',
+    confirmLabel: '全部删除',
+    onConfirm: async () => {
+      try {
+        const cards = await db.getAllCards();
+        await Promise.all(cards.map((card) => db.deleteCard(card.id)));
+        const blank = createBlankCard();
+        state.card = blank;
+        state.preloadedPortrait = null;
+        state.portraitLoading = null;
+        await db.saveCard(blank);
+        await db.setMeta('currentId', blank.id);
+        state.lastSavedAt = blank.updatedAt;
+        const remaining = await db.getAllCards();
+        state.libraryCards = remaining;
+        updateLibraryCount(remaining.length);
+        renderLibrary(remaining);
+        closeModal('confirmModal');
+        syncAll();
+        showToast('卡库已清空，已新建空白卡牌');
+      } catch (error) {
+        console.error(error);
+        showToast('清空失败，请稍后重试', 'error');
+      }
+    },
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Modal management                                                    */
+/* ------------------------------------------------------------------ */
+
+function showModal(id, trigger = null) {
+  const modal = document.getElementById(id);
+  if (!modal || !modal.hidden) return;
+  state.modalFocusStack.push(trigger || document.activeElement);
+  modal.hidden = false;
+  state.modalStack.push(id);
+  document.body.classList.add('modal-open');
+  $('#app').inert = true;
+  const focusable = modal.querySelector('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+  setTimeout(() => focusable?.focus(), 30);
+}
+
+function closeModal(id) {
+  const modal = document.getElementById(id);
+  if (!modal || modal.hidden) {
+    state.modalStack = state.modalStack.filter((item) => item !== id);
+    return;
+  }
+  modal.hidden = true;
+  state.modalStack = state.modalStack.filter((item) => item !== id);
+  const restore = state.modalFocusStack.pop();
+  if (!state.modalStack.length) {
+    document.body.classList.remove('modal-open');
+    $('#app').inert = false;
+    state.modalFocusStack = [];
+    if (restore && document.contains(restore)) setTimeout(() => restore.focus(), 30);
+  }
+}
+
+function closeTopModal() {
+  const id = state.modalStack[state.modalStack.length - 1];
+  if (id) closeModal(id);
+}
+
+function askConfirm({ title, message, confirmLabel = '确认', onConfirm }) {
+  $('#confirmTitle').textContent = title;
+  $('#confirmMessage').textContent = message;
+  $('#confirmOkBtn').textContent = confirmLabel;
+  state.confirmCallback = onConfirm;
+  showModal('confirmModal', $('#confirmOkBtn'));
+  setTimeout(() => $('#confirmOkBtn')?.focus(), 40);
+}
+
+function installModalEvents() {
+  $$('[data-close]').forEach((element) => {
+    element.addEventListener('click', () => closeModal(element.dataset.close));
+  });
+
+  $('#confirmOkBtn').addEventListener('click', () => {
+    const callback = state.confirmCallback;
+    state.confirmCallback = null;
+    closeModal('confirmModal');
+    if (callback) setTimeout(callback, 20);
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && state.modalStack.length) {
+      event.preventDefault();
+      closeTopModal();
+      return;
+    }
+    if (event.key !== 'Tab' || !state.modalStack.length) return;
+    const modal = document.getElementById(state.modalStack[state.modalStack.length - 1]);
+    if (!modal) return;
+    const focusables = $$('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])', modal)
+      .filter((element) => element.offsetParent !== null);
+    if (!focusables.length) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Toast                                                               */
+/* ------------------------------------------------------------------ */
+
+function showToast(message, type = 'success', duration = 2600) {
+  const root = $('#toastRoot');
+  if (!root) return;
+  while (root.children.length >= 3) root.firstElementChild?.remove();
+  const toast = document.createElement('div');
+  toast.className = `toast${type === 'error' ? ' is-error' : ''}`;
+  toast.textContent = message;
+  root.appendChild(toast);
+  setTimeout(() => {
+    toast.classList.add('is-out');
+    setTimeout(() => toast.remove(), 220);
+  }, duration);
+}
+
+/* ------------------------------------------------------------------ */
+/* Static events                                                       */
+/* ------------------------------------------------------------------ */
+
+function bindEditorEvents() {
+  const form = $('#editorForm');
+
+  form.addEventListener('input', (event) => {
+    const target = event.target;
+    if (!state.card) return;
+    if (target.matches('[data-skill-field]')) {
+      handleSkillInput(target);
+      return;
+    }
+    if (target.matches('[data-ultimate-field]')) {
+      handleUltimateInput(target);
+      return;
+    }
+    switch (target.id) {
+      case 'fieldName':
+        state.card.name = Array.from(target.value).slice(0, 16).join('');
+        updateNameCount();
+        markChanged();
+        break;
+      case 'fieldNumber':
+        state.card.number = Array.from(target.value).slice(0, 14).join('');
+        updateNameCount();
+        markChanged();
+        break;
+      case 'fieldCategory':
+        state.card.category = Array.from(target.value).slice(0, 4).join('');
+        updateCategoryChips();
+        markChanged();
+        break;
+      case 'fieldHp':
+        handleStatInput(target, 'hp');
+        break;
+      case 'fieldAtk':
+        handleStatInput(target, 'atk');
+        break;
+      default:
+        break;
+    }
+  });
+
+  form.addEventListener('change', (event) => {
+    if (event.target.matches('[data-skill-field="type"]')) {
+      handleSkillInput(event.target);
+    } else if (event.target.matches('[data-ultimate-field="type"]')) {
+      handleUltimateInput(event.target);
+    } else if (event.target.id === 'fieldHp' || event.target.id === 'fieldAtk') {
+      normalizeStatInput(event.target, event.target.id === 'fieldHp' ? 'hp' : 'atk');
+    }
+  });
+
+  form.addEventListener('click', (event) => {
+    const removeSkillButton = event.target.closest('[data-remove-skill]');
+    if (removeSkillButton) {
+      const editor = removeSkillButton.closest('[data-skill-id]');
+      if (editor) removeSkill(editor.dataset.skillId);
+      return;
+    }
+    if (event.target.closest('[data-add-ultimate]')) {
+      addUltimate();
+      return;
+    }
+    if (event.target.closest('[data-remove-ultimate]')) {
+      removeUltimate();
+      return;
+    }
+    if (event.target.closest('.choice-chip')) {
+      const chip = event.target.closest('.choice-chip');
+      state.card.category = chip.dataset.category || '';
+      setInputValue($('#fieldCategory'), state.card.category);
+      updateCategoryChips();
+      markChanged();
+    }
+  });
+
+  $('#addSkillBtn').addEventListener('click', addSkill);
+
+  $$('.rarity-option').forEach((button) => {
+    button.addEventListener('click', () => {
+      if (!state.card || state.card.level === button.dataset.level) return;
+      state.card.level = button.dataset.level;
+      updateLevelButtons();
+      markChanged();
+    });
+  });
+
+  $$('.stepper button').forEach((button) => {
+    button.addEventListener('click', () => {
+      const input = document.getElementById(button.dataset.target);
+      if (!input) return;
+      const next = clamp((Number(input.value) || 0) + Number(button.dataset.step), 0, 99);
+      input.value = String(next);
+      normalizeStatInput(input, button.dataset.target === 'fieldHp' ? 'hp' : 'atk');
+    });
+  });
+
+  portraitDrop.addEventListener('click', (event) => {
+    if (event.target.closest('button')) return;
+    openPortraitPicker();
+  });
+  portraitDrop.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      openPortraitPicker();
+    }
+  });
+  portraitDrop.addEventListener('dragover', (event) => {
+    event.preventDefault();
+    portraitDrop.classList.add('is-over');
+  });
+  portraitDrop.addEventListener('dragleave', () => portraitDrop.classList.remove('is-over'));
+  portraitDrop.addEventListener('drop', (event) => {
+    event.preventDefault();
+    portraitDrop.classList.remove('is-over');
+    ingestPortraitFile(event.dataTransfer?.files?.[0]);
+  });
+  portraitInput.addEventListener('change', () => {
+    ingestPortraitFile(portraitInput.files?.[0]);
+    portraitInput.value = '';
+  });
+  $('#portraitPickBtn').addEventListener('click', openPortraitPicker);
+  $('#portraitRemoveBtn').addEventListener('click', removePortrait);
+  $('#portraitResetBtn').addEventListener('click', resetPortrait);
+  portraitZoom.addEventListener('input', () => updatePortraitZoom(portraitZoom.value));
+
+  $('#exportBtn').addEventListener('click', openExportModal);
+  $('#mobileExportBtn').addEventListener('click', openExportModal);
+  $('#focusPreviewBtn').addEventListener('click', openZoom);
+
+  $('#libraryBtn').addEventListener('click', openLibrary);
+  $('#mobileLibraryBtn').addEventListener('click', openLibrary);
+  $('#helpBtn').addEventListener('click', () => showModal('helpModal', $('#helpBtn')));
+  $('#newCardBtn').addEventListener('click', newBlankCard);
+  $('#emptyNewCardBtn').addEventListener('click', newBlankCard);
+  $('#clearLibraryBtn').addEventListener('click', clearLibrary);
+
+  $('#libraryGrid').addEventListener('click', (event) => {
+    if (event.target.closest('[data-new-card]')) {
+      newBlankCard();
+      return;
+    }
+    const openButton = event.target.closest('[data-open-card]');
+    if (openButton) {
+      loadCardAndEdit(openButton.dataset.openCard);
+      return;
+    }
+    const duplicateButton = event.target.closest('[data-duplicate-card]');
+    if (duplicateButton) {
+      duplicateCard(duplicateButton.dataset.duplicateCard);
+      return;
+    }
+    const deleteButton = event.target.closest('[data-delete-card]');
+    if (deleteButton) {
+      deleteCardById(deleteButton.dataset.deleteCard);
+    }
+  });
+
+  $('#downloadHdBtn').addEventListener('click', () => downloadExport('hd'));
+  $('#downloadStdBtn').addEventListener('click', () => downloadExport('std'));
+  $('#shareBtn').addEventListener('click', shareExport);
+  $('#copyBtn').addEventListener('click', copyExport);
+
+  document.addEventListener('keydown', (event) => {
+    const meta = event.ctrlKey || event.metaKey;
+    if (meta && event.key.toLowerCase() === 's') {
+      event.preventDefault();
+      saveNow();
+    } else if (meta && event.key.toLowerCase() === 'e') {
+      event.preventDefault();
+      if (!state.modalStack.length) openExportModal();
+    }
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden' && state.card) {
+      scheduleSave.flush();
+    }
+  });
+}
+
+function handleSkillInput(target) {
+  const editor = target.closest('[data-skill-id]');
+  if (!editor) return;
+  const skill = state.card.skills.find((item) => item.id === editor.dataset.skillId);
+  if (!skill) return;
+  const field = target.dataset.skillField;
+  if (!field) return;
+  skill[field] = field === 'type' ? target.value : Array.from(target.value).join('');
+  editor.querySelector('.skill-name-count').textContent = `${Array.from(skill.name).length}/14`;
+  editor.querySelector('.skill-desc-count').textContent = `${Array.from(skill.description).length}/120`;
+  const warning = editor.querySelector('[data-skill-warning]');
+  if (warning) warning.hidden = Array.from(skill.description).length <= DESCRIPTION_WARN_LENGTH;
+  markChanged();
+}
+
+function handleUltimateInput(target) {
+  const field = target.dataset.ultimateField;
+  if (!field || !state.card.ultimate) return;
+  state.card.ultimate[field] = field === 'type' ? target.value : Array.from(target.value).join('');
+  const editor = $('[data-ultimate-editor]');
+  if (editor) {
+    editor.querySelector('.ultimate-name-count').textContent = `${Array.from(state.card.ultimate.name).length}/14`;
+    editor.querySelector('.ultimate-desc-count').textContent = `${Array.from(state.card.ultimate.description).length}/120`;
+    const warning = editor.querySelector('[data-ultimate-warning]');
+    if (warning) warning.hidden = Array.from(state.card.ultimate.description).length <= DESCRIPTION_WARN_LENGTH;
+  }
+  markChanged();
+}
+
+function handleStatInput(input, key) {
+  const raw = input.value;
+  if (raw === '') {
+    state.card[key] = 0;
+    markChanged();
+    return;
+  }
+  let value = Number(raw);
+  if (!Number.isFinite(value)) value = 0;
+  if (value < 0) value = 0;
+  if (value > 99) value = 99;
+  state.card[key] = Math.round(value);
+  if (String(state.card[key]) !== raw) input.value = String(state.card[key]);
+  markChanged();
+}
+
+function normalizeStatInput(input, key) {
+  const value = clamp(Number(input.value) || 0, 0, 99);
+  state.card[key] = Math.round(value);
+  input.value = String(state.card[key]);
+  markChanged();
+}
+
+/* ------------------------------------------------------------------ */
+/* PWA                                                                 */
+/* ------------------------------------------------------------------ */
+
+function setupInstall() {
+  const installBtn = $('#installBtn');
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const standalone = isStandalone();
+
+  if (standalone) {
+    installBtn.hidden = true;
+  } else if (isIOS) {
+    installBtn.hidden = false;
+  }
+
+  window.addEventListener('beforeinstallprompt', (event) => {
+    event.preventDefault();
+    state.installPrompt = event;
+    installBtn.hidden = false;
+  });
+
+  window.addEventListener('appinstalled', () => {
+    installBtn.hidden = true;
+    state.installPrompt = null;
+    showToast('安装完成，可以从桌面启动卡牌工坊了');
+  });
+
+  installBtn.addEventListener('click', async () => {
+    if (state.installPrompt) {
+      state.installPrompt.prompt();
+      try {
+        const { outcome } = await state.installPrompt.userChoice;
+        if (outcome === 'accepted') installBtn.hidden = true;
+      } catch (error) {
+        console.error(error);
+      }
+      state.installPrompt = null;
+      return;
+    }
+    showModal('helpModal', installBtn);
+    setTimeout(() => {
+      $('.help-modal-card')?.querySelectorAll('section')[1]?.scrollIntoView({ block: 'start' });
+    }, 80);
+  });
+}
+
+function registerServiceWorker() {
+  if (!('serviceWorker' in navigator)) return;
+  if (!location.protocol.startsWith('http')) return;
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch((error) => {
+      console.warn('Service worker registration failed:', error);
+    });
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Boot                                                                */
+/* ------------------------------------------------------------------ */
+
+function init() {
+  installModalEvents();
+  bindEditorEvents();
+  installCanvasGestures();
+  setupInstall();
+  registerServiceWorker();
+  initializeCard();
+
+  // Keep time labels fresh while the app is open.
+  setInterval(() => {
+    if (state.lastSavedAt && !state.saving) {
+      savedTime.textContent = `本地 ${formatClock(state.lastSavedAt)}`;
+    }
+  }, 30_000);
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', init);
+} else {
+  init();
+}
