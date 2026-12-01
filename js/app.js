@@ -838,10 +838,10 @@ async function openExportModal() {
   const nativeBridge = getNativeBridge();
   const name = String(state.card.name || '').trim() || '未命名角色';
 
-  hdBtn.innerHTML = nativeBridge
+  originalBtn.innerHTML = nativeBridge
     ? '保存原图到相册 <small>886 × 1181</small>'
     : '下载原图 PNG <small>886 × 1181</small>';
-  stdBtn.innerHTML = nativeBridge
+  thumbBtn.innerHTML = nativeBridge
     ? '保存缩略图到相册 <small>443 × 591</small>'
     : '下载缩略图 PNG <small>443 × 591</small>';
   state.exportBusy = false;

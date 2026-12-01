@@ -65,7 +65,7 @@ dist\卡牌工坊-Android.apk
 - 安装时需允许「安装未知应用」
 - 立绘可调用系统图片选择器；导出会保存到系统相册 `Pictures/卡牌工坊`
 - 构建说明见 [`android/README.md`](./android/README.md)
-- SHA-256：`F0D2DE609DD97F55DD44D78E0DAE8E5649EA88479574F629D52A58E5BB494674`
+- SHA-256：`B49CBF9D1734271F453E33DDC94F4761E96E1A991E74D1784C117BD057D1A29E`
 
 ## 最快开始
 
