@@ -64,7 +64,7 @@ desktop\release\卡牌工坊-Windows-x64.zip   (约 153 MB)
 - 系统要求：Windows 10 / 11 x64
 - 软件未签名，首次运行可能出现 SmartScreen 提示
 - 桌面版使用 Electron 45，构建说明见 [`desktop/README.md`](./desktop/README.md)
-- 压缩包 SHA-256：`6C6FFDB7BA56112D132FBBC67F2468DFF240C684DED638D13BCC0F786C07BAE6`
+- 压缩包 SHA-256：`2EAF1BCDC705029D9E4C84934B0B775A2A1E5F0EF9161930A8BD37A48E28B4EE`
 
 ## 本地可分享的 Android 软件
 

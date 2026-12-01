@@ -72,10 +72,18 @@ async function registerAppProtocol() {
 function setupDownloads() {
   session.defaultSession.on('will-download', (event, item) => {
     const defaultPath = path.join(app.getPath('downloads'), item.getFilename());
+    const extension = path.extname(item.getFilename()).toLowerCase();
+    const filter = extension === '.svg'
+      ? { name: 'SVG 矢量图', extensions: ['svg'] }
+      : extension === '.webp'
+        ? { name: 'WebP 图片', extensions: ['webp'] }
+        : (extension === '.jpg' || extension === '.jpeg')
+          ? { name: 'JPEG 图片', extensions: ['jpg', 'jpeg'] }
+          : { name: 'PNG 图片', extensions: ['png'] };
     const result = dialog.showSaveDialogSync(mainWindow, {
-      title: '保存卡牌图片',
+      title: '保存卡牌文件',
       defaultPath,
-      filters: [{ name: 'PNG 图片', extensions: ['png'] }],
+      filters: [filter],
     });
 
     if (!result) {
