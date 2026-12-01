@@ -27,13 +27,27 @@
 - **完整角色字段**：人物姓名、编号、种类、生命（0–9）、战斗（0–9）、最多 2 个技能、1 个绝技。
 - **透明立绘叠加**：上传 PNG / JPG / WebP，默认按卡面宽度 50% 叠加，可拖动、滚轮缩放、手机双指缩放；自动压缩，只存本机。
 - **实时预览**：输入、切等级、换立绘后立即按原版排版重绘。
-- **原图 / 缩略图导出**：886 × 1181 原图、443 × 591 缩略图；支持系统分享、复制图片、手机长按保存。
+- **多格式导出**：PNG、JPEG、WebP 和 SVG；原图 886 × 1181、缩略图 443 × 591；支持系统分享、复制图片、手机长按保存。
+- **SVG 分层矢量**：卡面文字、数值为矢量可编辑，字体已内嵌；原站底图、徽记和立绘保留为嵌入位图（原站素材本身是位图，无法无损转为纯矢量）。
 - **本机卡库**：自动保存草稿，多卡管理、复制、删除、新建。
 - **PWA**：可安装到桌面 / 手机主屏幕，离线可用。
 - **单文件离线版**：一个 HTML 文件，双击即可打开，不需要服务器。
 - **隐私**：没有后端、没有账号、没有上传；所有内容保存在浏览器 IndexedDB 中。
 
-![导出弹窗](./docs/preview-export.png)
+![导出格式选择](./docs/preview-formats.png)
+
+## 导出格式
+
+| 格式 | 适用场景 | 说明 |
+| --- | --- | --- |
+| PNG | 打印、收藏、继续编辑 | 无损，保留透明通道 |
+| JPEG | 聊天分享、社交平台 | 体积小，不支持透明背景 |
+| WebP | 移动端、网页 | 体积更小，支持透明背景 |
+| SVG | 排版、二次设计 | 文字和数值是矢量，字体内嵌；底图/徽记/立绘为嵌入位图 |
+
+- 原图和缩略图都可以选择 PNG / JPEG / WebP。
+- SVG 只有原图尺寸，但矢量可无限缩放；适合用浏览器、Illustrator、Inkscape 等打开。
+- 普通浏览器会直接下载；Android 版中 PNG / JPEG / WebP 保存到系统相册，SVG 保存到 `Download/卡牌工坊`。
 
 ## 本地可分享的 Windows 软件
 
@@ -50,7 +64,7 @@ desktop\release\卡牌工坊-Windows-x64.zip   (约 153 MB)
 - 系统要求：Windows 10 / 11 x64
 - 软件未签名，首次运行可能出现 SmartScreen 提示
 - 桌面版使用 Electron 45，构建说明见 [`desktop/README.md`](./desktop/README.md)
-- 压缩包 SHA-256：`A5B35FD5F4DB1F6CF47877CF09187B25AA9D211C9D3E10DF348A0D56D3D9E894`
+- 压缩包 SHA-256：`6C6FFDB7BA56112D132FBBC67F2468DFF240C684DED638D13BCC0F786C07BAE6`
 
 ## 本地可分享的 Android 软件
 
@@ -63,9 +77,11 @@ dist\卡牌工坊-Android.apk
 - 系统要求：Android 10（API 29）及以上
 - 完全离线，安装后不需要网络
 - 安装时需允许「安装未知应用」
-- 立绘可调用系统图片选择器；导出会保存到系统相册 `Pictures/卡牌工坊`
+- 立绘可调用系统图片选择器
+- PNG / JPEG / WebP 保存到系统相册 `Pictures/卡牌工坊`
+- SVG 保存到系统下载目录 `Download/卡牌工坊`
 - 构建说明见 [`android/README.md`](./android/README.md)
-- SHA-256：`B49CBF9D1734271F453E33DDC94F4761E96E1A991E74D1784C117BD057D1A29E`
+- SHA-256：`5B8AE795EECD5B1DDCD76BAE2C50E508DFBEF55F797B57052232DE35F78A5D61`
 
 <p align="center">
   <img src="./docs/preview-android.png" width="300" alt="卡牌工坊 Android 版">

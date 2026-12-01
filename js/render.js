@@ -499,6 +499,306 @@ export function renderCard(canvas, card, { scale = 1 } = {}) {
   return true;
 }
 
+/* ------------------------------------------------------------------ */
+/* Self-contained SVG export: embedded artwork, editable vector text   */
+/* ------------------------------------------------------------------ */
+
+const svgAssetCache = new Map();
+let svgFontCache = null;
+
+function svgEscape(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function imageToPngDataUrl(image) {
+  const canvas = document.createElement('canvas');
+  canvas.width = image.naturalWidth || 1;
+  canvas.height = image.naturalHeight || 1;
+  canvas.getContext('2d').drawImage(image, 0, 0);
+  return canvas.toDataURL('image/png');
+}
+
+async function pngDataUrlForAsset(src) {
+  if (!src) return '';
+  if (svgAssetCache.has(src)) return svgAssetCache.get(src);
+  let image = getTemplateAsset(src);
+  if (!image) image = await loadImageElement(src);
+  const dataUrl = imageToPngDataUrl(image);
+  svgAssetCache.set(src, dataUrl);
+  return dataUrl;
+}
+
+function bytesToBase64(bytes) {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+async function loadSvgFonts() {
+  if (svgFontCache) return svgFontCache;
+  const [primaryResponse, numberResponse] = await Promise.all([
+    fetch(FONT_ASSETS.primary),
+    fetch(FONT_ASSETS.numbers),
+  ]);
+  if (!primaryResponse.ok || !numberResponse.ok) throw new Error('font fetch failed');
+  const [primaryBytes, numberBytes] = await Promise.all([
+    primaryResponse.arrayBuffer().then((buffer) => new Uint8Array(buffer)),
+    numberResponse.arrayBuffer().then((buffer) => new Uint8Array(buffer)),
+  ]);
+  svgFontCache = {
+    primary: `data:font/ttf;base64,${bytesToBase64(primaryBytes)}`,
+    numbers: `data:font/otf;base64,${bytesToBase64(numberBytes)}`,
+  };
+  return svgFontCache;
+}
+
+function svgImage(dataUrl, x, y, width, height) {
+  if (!dataUrl) return '';
+  return `<image href="${dataUrl}" x="${x}" y="${y}" width="${width}" height="${height}" preserveAspectRatio="none"/>`;
+}
+
+function svgText(content, {
+  x,
+  y,
+  size,
+  font = 'CardFont1',
+  italic = false,
+  anchor = 'start',
+  stroke = 0,
+  transform = '',
+}) {
+  if (!content) return '';
+  const attrs = [
+    `x="${x}"`,
+    `y="${y}"`,
+    `font-family="${font}"`,
+    `font-size="${size}"`,
+    `fill="#fff"`,
+    `text-anchor="${anchor}"`,
+    'dominant-baseline="central"',
+    'stroke="#000"',
+    `stroke-width="${stroke * 2}"`,
+    'stroke-linejoin="round"',
+    'paint-order="stroke"',
+  ];
+  if (italic) attrs.push('font-style="italic"');
+  if (transform) attrs.push(`transform="${transform}"`);
+  return `<text ${attrs.join(' ')}>${svgEscape(content)}</text>`;
+}
+
+export async function buildCardSvg(card) {
+  const data = card || {};
+  await Promise.all([loadTemplateAssets(), loadCardFonts()]);
+  const theme = THEMES[data.level] || THEMES.SR;
+  const levelAssets = ASSETS[theme.key] || ASSETS.SR;
+  const width = CARD_WIDTH;
+  const height = CARD_HEIGHT;
+  const [fonts, background, headerOverlay, statsOverlay, skillIcon, uniqueIcon, skillBackground, uniqueBackground] =
+    await Promise.all([
+      loadSvgFonts(),
+      pngDataUrlForAsset(levelAssets.background),
+      pngDataUrlForAsset(levelAssets.headerOverlay),
+      pngDataUrlForAsset(levelAssets.statsOverlay),
+      pngDataUrlForAsset(levelAssets.skillIcon),
+      pngDataUrlForAsset(levelAssets.uniqueIcon),
+      pngDataUrlForAsset(ASSETS.shared.skillBackground),
+      pngDataUrlForAsset(ASSETS.shared.uniqueBackground),
+    ]);
+
+  let portraitData = '';
+  let portrait = null;
+  if (data.portrait) {
+    portrait = await preloadPortrait(data.portrait).catch(() => null);
+    if (portrait) portraitData = imageToPngDataUrl(portrait);
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#fff';
+
+  const isSSR = data.level === 'SSR';
+  const isUR = data.level === 'UR';
+  let idX = 285;
+  let idY = 122;
+  let nameX = 220;
+  let nameY = 183;
+  let powerY = 448;
+  if (isSSR) {
+    idX = 335;
+    idY = 125;
+    nameY = 184;
+    powerY = 449;
+  } else if (isUR) {
+    idX = 285;
+    idY = 127;
+    nameX = 215;
+    nameY = 189;
+    powerY = 450;
+  }
+
+  const skills = Array.isArray(data.skills) ? data.skills.slice(0, 2) : [];
+  const ultimate = data.ultimate || null;
+  const skillMetrics = [];
+  const skillHeights = [];
+  skills.forEach((skill) => {
+    const description = String(skill?.description || '');
+    if (description) {
+      const metrics = measureDescription(ctx, description, width - 120, 30);
+      skillMetrics.push(metrics);
+      skillHeights.push(48 + metrics.textHeight + 40);
+    } else {
+      skillMetrics.push(null);
+      skillHeights.push(56);
+    }
+  });
+
+  let ultimateMetrics = null;
+  let ultimateHeight = 0;
+  if (ultimate) {
+    const description = String(ultimate.description || '');
+    if (description) {
+      ultimateMetrics = measureDescription(ctx, description, width - 120, 30);
+      ultimateHeight = 50 + ultimateMetrics.textHeight + 40;
+    } else {
+      ultimateHeight = 64;
+    }
+  }
+
+  const totalHeight = skillHeights.reduce((sum, value) => sum + value, 0)
+    + (skills.length > 0 && ultimate ? 35 : 0)
+    + (skills.length > 1 ? 35 : 0)
+    + ultimateHeight;
+
+  let cursorY = height - 50 - totalHeight;
+  const skillLayouts = [];
+  skills.forEach((skill, index) => {
+    const iconY = cursorY;
+    skillLayouts.push({
+      iconY,
+      bgY: iconY + 48,
+      nameX: 642,
+      nameY: iconY + 30,
+      height: skillHeights[index],
+      metrics: skillMetrics[index],
+    });
+    cursorY = iconY + skillHeights[index] + 35;
+  });
+  const ultimateTop = cursorY;
+
+  const parts = [];
+  parts.push(`<?xml version="1.0" encoding="UTF-8"?>`);
+  parts.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`);
+  parts.push(`<title>${svgEscape(data.name || '卡牌')} · 卡牌工坊</title>`);
+  parts.push('<defs><style>');
+  parts.push(`@font-face{font-family:CardFont1;src:url("${fonts.primary}") format("truetype");font-style:normal;font-weight:normal;}`);
+  parts.push(`@font-face{font-family:CardFontNumber;src:url("${fonts.numbers}") format("opentype");font-style:normal;font-weight:normal;}`);
+  parts.push('</style></defs>');
+  parts.push(svgImage(background, 0, 0, width, height));
+
+  if (portrait && portraitData) {
+    const portraitWidth = width * clamp(Number(data.portraitScale) || 0.5, 0.1, 2);
+    const ratio = portrait.naturalHeight / portrait.naturalWidth;
+    const portraitHeight = portraitWidth * ratio;
+    const position = data.portraitPosition || { x: 50, y: 50 };
+    const x = (clamp(Number(position.x) || 50, 0, 100) / 100) * width - portraitWidth / 2;
+    const y = (clamp(Number(position.y) || 50, 0, 100) / 100) * height - portraitHeight / 2;
+    parts.push(svgImage(portraitData, x, y, portraitWidth, portraitHeight));
+    parts.push(svgImage(headerOverlay, 0, 0, width, height));
+    parts.push(svgImage(statsOverlay, 0, 0, width, height));
+  }
+
+  skills.forEach((skill, index) => {
+    if (skillMetrics[index] && skillBackground) {
+      const layout = skillLayouts[index];
+      parts.push(svgImage(skillBackground, 0, layout.bgY, width, skillHeights[index] - 48));
+    }
+  });
+  if (ultimate && ultimateMetrics && uniqueBackground) {
+    parts.push(svgImage(uniqueBackground, 0, ultimateTop + 50, width, ultimateMetrics.textHeight + 40));
+  }
+  skills.forEach((skill, index) => {
+    parts.push(svgImage(skillIcon, 650, skillLayouts[index].iconY, 153, 56));
+  });
+  if (ultimate) parts.push(svgImage(uniqueIcon, 60, ultimateTop, 177, 64));
+
+  if (data.number) {
+    parts.push(svgText(String(data.number), {
+      x: idX, y: idY, size: 44, italic: true, anchor: 'middle', stroke: 6,
+    }));
+  }
+  if (data.name) {
+    parts.push(svgText(String(data.name), {
+      x: nameX, y: nameY, size: 44, italic: true, anchor: 'middle', stroke: 6,
+    }));
+  }
+
+  parts.push(`<g transform="translate(265 ${powerY}) skewX(-10)">${svgText(String(data.hp ?? 0), {
+    x: 0, y: 0, size: 57, font: 'CardFontNumber', anchor: 'middle', stroke: 4,
+  })}</g>`);
+  parts.push(`<g transform="translate(265 535) skewX(-10)">${svgText(String(data.atk ?? 0), {
+    x: 0, y: 0, size: 57, font: 'CardFontNumber', anchor: 'middle', stroke: 4,
+  })}</g>`);
+
+  if (data.category) {
+    const category = String(data.category);
+    const size = category.length === 3 ? 23 : 30;
+    parts.push(svgText(category, { x: 272, y: 620, size, italic: true, anchor: 'middle', stroke: 4 }));
+  }
+
+  skills.forEach((skill, index) => {
+    const layout = skillLayouts[index];
+    const type = skill.type === 'active' ? '(主动)' : '(被动)';
+    parts.push(svgText(`${skill.name || ''}${type}`, {
+      x: layout.nameX, y: layout.nameY, size: 34, italic: true, anchor: 'end', stroke: 3,
+    }));
+    if (layout.metrics) {
+      const x = 60;
+      layout.metrics.lines.forEach((line, lineIndex) => {
+        parts.push(svgText(line, {
+          x,
+          y: layout.bgY + 20 + layout.metrics.fontSize / 2 + lineIndex * layout.metrics.lineHeight,
+          size: layout.metrics.fontSize,
+          anchor: 'start',
+          stroke: 2,
+        }));
+      });
+    }
+  });
+
+  if (ultimate) {
+    const type = ultimate.type === 'active' ? '(主动)' : '(被动)';
+    parts.push(`<g transform="translate(245 ${ultimateTop + 35}) skewX(10)">${svgText(`${ultimate.name || ''}${type}`, {
+      x: 0, y: 0, size: 37, anchor: 'start', stroke: 3,
+    })}</g>`);
+    if (ultimateMetrics) {
+      ultimateMetrics.lines.forEach((line, lineIndex) => {
+        parts.push(svgText(line, {
+          x: 60,
+          y: ultimateTop + 50 + 20 + ultimateMetrics.fontSize / 2 + lineIndex * ultimateMetrics.lineHeight,
+          size: ultimateMetrics.fontSize,
+          anchor: 'start',
+          stroke: 2,
+        }));
+      });
+    }
+  }
+
+  parts.push('</svg>');
+  return parts.join('\n');
+}
+
 export async function renderThumbnail(card, width = 300) {
   await Promise.all([loadTemplateAssets(), loadCardFonts()]);
   if (card.portrait) await preloadPortrait(card.portrait).catch(() => null);

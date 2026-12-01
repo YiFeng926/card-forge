@@ -18,7 +18,8 @@ dist/卡牌工坊-Android.apk
 ## 原生能力
 
 - 立绘上传：`WebChromeClient.onShowFileChooser` 调起系统图片选择器
-- 导出保存：JS Bridge `AndroidCardForge.savePng(base64, filename)` 写入系统相册 `Pictures/卡牌工坊`
+- PNG / JPEG / WebP：JS Bridge `AndroidCardForge.saveImage(dataUrl, mime, filename)` 写入系统相册 `Pictures/卡牌工坊`
+- SVG：JS Bridge `AndroidCardForge.saveTextFile(svg, mime, filename)` 写入系统下载目录 `Download/卡牌工坊`
 - 主界面使用 `https://appassets.androidplatform.net` 安全源，支持 ES Module、字体和 IndexedDB
 - 系统返回键优先交给 WebView
 

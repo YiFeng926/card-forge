@@ -1865,6 +1865,66 @@ input[type="range"]::-moz-range-thumb {
   white-space: nowrap;
 }
 
+.format-picker {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 14px;
+}
+
+.format-option {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-items: flex-start;
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.025);
+  color: #8c99aa;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease;
+}
+
+.format-option strong {
+  color: #dbe5f2;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+
+.format-option small {
+  overflow: hidden;
+  font-size: 8.5px;
+  color: #667286;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.format-option:hover {
+  border-color: rgba(94, 234, 212, 0.36);
+}
+
+.format-option.is-active {
+  border-color: rgba(94, 234, 212, 0.72);
+  background: rgba(94, 234, 212, 0.1);
+  color: #d9fff9;
+}
+
+.format-option.is-active strong,
+.format-option.is-active small {
+  color: #d9fff9;
+}
+
+.format-note {
+  min-height: 26px;
+  margin: 8px 0 0;
+  color: #647085;
+  font-size: 9.5px;
+  line-height: 1.5;
+}
+
 .export-specs {
   display: flex;
   gap: 6px;
@@ -2575,6 +2635,10 @@ input[type="range"]::-moz-range-thumb {
 
   .library-footer {
     padding: 10px 16px;
+  }
+
+  .format-picker {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .export-body {

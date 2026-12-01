@@ -1885,6 +1885,66 @@ input[type="range"]::-moz-range-thumb {
   white-space: nowrap;
 }
 
+.format-picker {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 14px;
+}
+
+.format-option {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-items: flex-start;
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.025);
+  color: #8c99aa;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease;
+}
+
+.format-option strong {
+  color: #dbe5f2;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+
+.format-option small {
+  overflow: hidden;
+  font-size: 8.5px;
+  color: #667286;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.format-option:hover {
+  border-color: rgba(94, 234, 212, 0.36);
+}
+
+.format-option.is-active {
+  border-color: rgba(94, 234, 212, 0.72);
+  background: rgba(94, 234, 212, 0.1);
+  color: #d9fff9;
+}
+
+.format-option.is-active strong,
+.format-option.is-active small {
+  color: #d9fff9;
+}
+
+.format-note {
+  min-height: 26px;
+  margin: 8px 0 0;
+  color: #647085;
+  font-size: 9.5px;
+  line-height: 1.5;
+}
+
 .export-specs {
   display: flex;
   gap: 6px;
@@ -2597,6 +2657,10 @@ input[type="range"]::-moz-range-thumb {
     padding: 10px 16px;
   }
 
+  .format-picker {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .export-body {
     grid-template-columns: minmax(0, 1fr);
     gap: 16px;
@@ -3014,8 +3078,23 @@ input[type="range"]::-moz-range-thumb {
         <div class="export-info">
           <p class="export-name" id="exportName">未命名角色</p>
           <p class="export-file" id="exportFile">card-forge-untitled.png</p>
+          <div class="format-picker" id="formatPicker" role="radiogroup" aria-label="导出格式">
+            <button class="format-option is-active" type="button" role="radio" aria-checked="true" data-format="png">
+              <strong>PNG</strong><small>无损</small>
+            </button>
+            <button class="format-option" type="button" role="radio" aria-checked="false" data-format="jpeg">
+              <strong>JPEG</strong><small>体积小</small>
+            </button>
+            <button class="format-option" type="button" role="radio" aria-checked="false" data-format="webp">
+              <strong>WebP</strong><small>高压缩</small>
+            </button>
+            <button class="format-option" type="button" role="radio" aria-checked="false" data-format="svg">
+              <strong>SVG</strong><small>矢量文字</small>
+            </button>
+          </div>
+          <p class="format-note" id="formatNote">无损格式，适合打印、收藏和继续编辑。</p>
           <div class="export-specs">
-            <span>PNG</span><span>sRGB</span><span>886 : 1181</span>
+            <span id="exportFormatSpec">PNG</span><span>sRGB</span><span>886 : 1181</span>
           </div>
           <div class="export-actions">
             <button class="btn btn-primary btn-block" type="button" id="downloadHdBtn" disabled>下载原图 PNG <small>886 × 1181</small></button>
@@ -3060,7 +3139,7 @@ input[type="range"]::-moz-range-thumb {
           <ol class="help-steps">
             <li><span>1</span><p><strong>选等级、填角色：</strong>选择 SR / SSR / UR 模板，输入姓名、编号、种类与属性。</p></li>
             <li><span>2</span><p><strong>上传透明底立绘：</strong>在卡面上拖动图片调整位置，滚轮或双指缩放。默认 50% 宽度叠加，透明背景 PNG 效果最佳。</p></li>
-            <li><span>3</span><p><strong>导出 PNG：</strong>原图 886×1181 适合打印与收藏，缩略图 443×591 适合桌游模拟器与社交平台。</p></li>
+            <li><span>3</span><p><strong>导出多种格式：</strong>支持 PNG / JPEG / WebP / SVG。原图 886×1181 适合打印与收藏，缩略图 443×591 适合桌游模拟器与社交平台；SVG 的文字是矢量，底图与徽记内嵌为位图。</p></li>
           </ol>
         </section>
         <section>
@@ -3151,11 +3230,11 @@ function rafThrottle(fn) {
 
 function escapeHTML(value = '') {
   return String(value)
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 function sanitizeFilename(value = 'card') {
@@ -3842,6 +3921,306 @@ function renderCard(canvas, card, { scale = 1 } = {}) {
   return true;
 }
 
+/* ------------------------------------------------------------------ */
+/* Self-contained SVG export: embedded artwork, editable vector text   */
+/* ------------------------------------------------------------------ */
+
+const svgAssetCache = new Map();
+let svgFontCache = null;
+
+function svgEscape(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function imageToPngDataUrl(image) {
+  const canvas = document.createElement('canvas');
+  canvas.width = image.naturalWidth || 1;
+  canvas.height = image.naturalHeight || 1;
+  canvas.getContext('2d').drawImage(image, 0, 0);
+  return canvas.toDataURL('image/png');
+}
+
+async function pngDataUrlForAsset(src) {
+  if (!src) return '';
+  if (svgAssetCache.has(src)) return svgAssetCache.get(src);
+  let image = getTemplateAsset(src);
+  if (!image) image = await loadImageElement(src);
+  const dataUrl = imageToPngDataUrl(image);
+  svgAssetCache.set(src, dataUrl);
+  return dataUrl;
+}
+
+function bytesToBase64(bytes) {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+async function loadSvgFonts() {
+  if (svgFontCache) return svgFontCache;
+  const [primaryResponse, numberResponse] = await Promise.all([
+    fetch(FONT_ASSETS.primary),
+    fetch(FONT_ASSETS.numbers),
+  ]);
+  if (!primaryResponse.ok || !numberResponse.ok) throw new Error('font fetch failed');
+  const [primaryBytes, numberBytes] = await Promise.all([
+    primaryResponse.arrayBuffer().then((buffer) => new Uint8Array(buffer)),
+    numberResponse.arrayBuffer().then((buffer) => new Uint8Array(buffer)),
+  ]);
+  svgFontCache = {
+    primary: `data:font/ttf;base64,${bytesToBase64(primaryBytes)}`,
+    numbers: `data:font/otf;base64,${bytesToBase64(numberBytes)}`,
+  };
+  return svgFontCache;
+}
+
+function svgImage(dataUrl, x, y, width, height) {
+  if (!dataUrl) return '';
+  return `<image href="${dataUrl}" x="${x}" y="${y}" width="${width}" height="${height}" preserveAspectRatio="none"/>`;
+}
+
+function svgText(content, {
+  x,
+  y,
+  size,
+  font = 'CardFont1',
+  italic = false,
+  anchor = 'start',
+  stroke = 0,
+  transform = '',
+}) {
+  if (!content) return '';
+  const attrs = [
+    `x="${x}"`,
+    `y="${y}"`,
+    `font-family="${font}"`,
+    `font-size="${size}"`,
+    `fill="#fff"`,
+    `text-anchor="${anchor}"`,
+    'dominant-baseline="central"',
+    'stroke="#000"',
+    `stroke-width="${stroke * 2}"`,
+    'stroke-linejoin="round"',
+    'paint-order="stroke"',
+  ];
+  if (italic) attrs.push('font-style="italic"');
+  if (transform) attrs.push(`transform="${transform}"`);
+  return `<text ${attrs.join(' ')}>${svgEscape(content)}</text>`;
+}
+
+async function buildCardSvg(card) {
+  const data = card || {};
+  await Promise.all([loadTemplateAssets(), loadCardFonts()]);
+  const theme = THEMES[data.level] || THEMES.SR;
+  const levelAssets = ASSETS[theme.key] || ASSETS.SR;
+  const width = CARD_WIDTH;
+  const height = CARD_HEIGHT;
+  const [fonts, background, headerOverlay, statsOverlay, skillIcon, uniqueIcon, skillBackground, uniqueBackground] =
+    await Promise.all([
+      loadSvgFonts(),
+      pngDataUrlForAsset(levelAssets.background),
+      pngDataUrlForAsset(levelAssets.headerOverlay),
+      pngDataUrlForAsset(levelAssets.statsOverlay),
+      pngDataUrlForAsset(levelAssets.skillIcon),
+      pngDataUrlForAsset(levelAssets.uniqueIcon),
+      pngDataUrlForAsset(ASSETS.shared.skillBackground),
+      pngDataUrlForAsset(ASSETS.shared.uniqueBackground),
+    ]);
+
+  let portraitData = '';
+  let portrait = null;
+  if (data.portrait) {
+    portrait = await preloadPortrait(data.portrait).catch(() => null);
+    if (portrait) portraitData = imageToPngDataUrl(portrait);
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#fff';
+
+  const isSSR = data.level === 'SSR';
+  const isUR = data.level === 'UR';
+  let idX = 285;
+  let idY = 122;
+  let nameX = 220;
+  let nameY = 183;
+  let powerY = 448;
+  if (isSSR) {
+    idX = 335;
+    idY = 125;
+    nameY = 184;
+    powerY = 449;
+  } else if (isUR) {
+    idX = 285;
+    idY = 127;
+    nameX = 215;
+    nameY = 189;
+    powerY = 450;
+  }
+
+  const skills = Array.isArray(data.skills) ? data.skills.slice(0, 2) : [];
+  const ultimate = data.ultimate || null;
+  const skillMetrics = [];
+  const skillHeights = [];
+  skills.forEach((skill) => {
+    const description = String(skill?.description || '');
+    if (description) {
+      const metrics = measureDescription(ctx, description, width - 120, 30);
+      skillMetrics.push(metrics);
+      skillHeights.push(48 + metrics.textHeight + 40);
+    } else {
+      skillMetrics.push(null);
+      skillHeights.push(56);
+    }
+  });
+
+  let ultimateMetrics = null;
+  let ultimateHeight = 0;
+  if (ultimate) {
+    const description = String(ultimate.description || '');
+    if (description) {
+      ultimateMetrics = measureDescription(ctx, description, width - 120, 30);
+      ultimateHeight = 50 + ultimateMetrics.textHeight + 40;
+    } else {
+      ultimateHeight = 64;
+    }
+  }
+
+  const totalHeight = skillHeights.reduce((sum, value) => sum + value, 0)
+    + (skills.length > 0 && ultimate ? 35 : 0)
+    + (skills.length > 1 ? 35 : 0)
+    + ultimateHeight;
+
+  let cursorY = height - 50 - totalHeight;
+  const skillLayouts = [];
+  skills.forEach((skill, index) => {
+    const iconY = cursorY;
+    skillLayouts.push({
+      iconY,
+      bgY: iconY + 48,
+      nameX: 642,
+      nameY: iconY + 30,
+      height: skillHeights[index],
+      metrics: skillMetrics[index],
+    });
+    cursorY = iconY + skillHeights[index] + 35;
+  });
+  const ultimateTop = cursorY;
+
+  const parts = [];
+  parts.push(`<?xml version="1.0" encoding="UTF-8"?>`);
+  parts.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`);
+  parts.push(`<title>${svgEscape(data.name || '卡牌')} · 卡牌工坊</title>`);
+  parts.push('<defs><style>');
+  parts.push(`@font-face{font-family:CardFont1;src:url("${fonts.primary}") format("truetype");font-style:normal;font-weight:normal;}`);
+  parts.push(`@font-face{font-family:CardFontNumber;src:url("${fonts.numbers}") format("opentype");font-style:normal;font-weight:normal;}`);
+  parts.push('</style></defs>');
+  parts.push(svgImage(background, 0, 0, width, height));
+
+  if (portrait && portraitData) {
+    const portraitWidth = width * clamp(Number(data.portraitScale) || 0.5, 0.1, 2);
+    const ratio = portrait.naturalHeight / portrait.naturalWidth;
+    const portraitHeight = portraitWidth * ratio;
+    const position = data.portraitPosition || { x: 50, y: 50 };
+    const x = (clamp(Number(position.x) || 50, 0, 100) / 100) * width - portraitWidth / 2;
+    const y = (clamp(Number(position.y) || 50, 0, 100) / 100) * height - portraitHeight / 2;
+    parts.push(svgImage(portraitData, x, y, portraitWidth, portraitHeight));
+    parts.push(svgImage(headerOverlay, 0, 0, width, height));
+    parts.push(svgImage(statsOverlay, 0, 0, width, height));
+  }
+
+  skills.forEach((skill, index) => {
+    if (skillMetrics[index] && skillBackground) {
+      const layout = skillLayouts[index];
+      parts.push(svgImage(skillBackground, 0, layout.bgY, width, skillHeights[index] - 48));
+    }
+  });
+  if (ultimate && ultimateMetrics && uniqueBackground) {
+    parts.push(svgImage(uniqueBackground, 0, ultimateTop + 50, width, ultimateMetrics.textHeight + 40));
+  }
+  skills.forEach((skill, index) => {
+    parts.push(svgImage(skillIcon, 650, skillLayouts[index].iconY, 153, 56));
+  });
+  if (ultimate) parts.push(svgImage(uniqueIcon, 60, ultimateTop, 177, 64));
+
+  if (data.number) {
+    parts.push(svgText(String(data.number), {
+      x: idX, y: idY, size: 44, italic: true, anchor: 'middle', stroke: 6,
+    }));
+  }
+  if (data.name) {
+    parts.push(svgText(String(data.name), {
+      x: nameX, y: nameY, size: 44, italic: true, anchor: 'middle', stroke: 6,
+    }));
+  }
+
+  parts.push(`<g transform="translate(265 ${powerY}) skewX(-10)">${svgText(String(data.hp ?? 0), {
+    x: 0, y: 0, size: 57, font: 'CardFontNumber', anchor: 'middle', stroke: 4,
+  })}</g>`);
+  parts.push(`<g transform="translate(265 535) skewX(-10)">${svgText(String(data.atk ?? 0), {
+    x: 0, y: 0, size: 57, font: 'CardFontNumber', anchor: 'middle', stroke: 4,
+  })}</g>`);
+
+  if (data.category) {
+    const category = String(data.category);
+    const size = category.length === 3 ? 23 : 30;
+    parts.push(svgText(category, { x: 272, y: 620, size, italic: true, anchor: 'middle', stroke: 4 }));
+  }
+
+  skills.forEach((skill, index) => {
+    const layout = skillLayouts[index];
+    const type = skill.type === 'active' ? '(主动)' : '(被动)';
+    parts.push(svgText(`${skill.name || ''}${type}`, {
+      x: layout.nameX, y: layout.nameY, size: 34, italic: true, anchor: 'end', stroke: 3,
+    }));
+    if (layout.metrics) {
+      const x = 60;
+      layout.metrics.lines.forEach((line, lineIndex) => {
+        parts.push(svgText(line, {
+          x,
+          y: layout.bgY + 20 + layout.metrics.fontSize / 2 + lineIndex * layout.metrics.lineHeight,
+          size: layout.metrics.fontSize,
+          anchor: 'start',
+          stroke: 2,
+        }));
+      });
+    }
+  });
+
+  if (ultimate) {
+    const type = ultimate.type === 'active' ? '(主动)' : '(被动)';
+    parts.push(`<g transform="translate(245 ${ultimateTop + 35}) skewX(10)">${svgText(`${ultimate.name || ''}${type}`, {
+      x: 0, y: 0, size: 37, anchor: 'start', stroke: 3,
+    })}</g>`);
+    if (ultimateMetrics) {
+      ultimateMetrics.lines.forEach((line, lineIndex) => {
+        parts.push(svgText(line, {
+          x: 60,
+          y: ultimateTop + 50 + 20 + ultimateMetrics.fontSize / 2 + lineIndex * ultimateMetrics.lineHeight,
+          size: ultimateMetrics.fontSize,
+          anchor: 'start',
+          stroke: 2,
+        }));
+      });
+    }
+  }
+
+  parts.push('</svg>');
+  return parts.join('\n');
+}
+
 async function renderThumbnail(card, width = 300) {
   await Promise.all([loadTemplateAssets(), loadCardFonts()]);
   if (card.portrait) await preloadPortrait(card.portrait).catch(() => null);
@@ -3861,6 +4240,41 @@ const CARD_H = CARD_SIZE.height;
 const PREVIEW_SCALE = 1;
 const SKILL_LIMIT = 2;
 const DESCRIPTION_WARN_LENGTH = 86;
+
+const EXPORT_FORMATS = {
+  png: {
+    key: 'png',
+    label: 'PNG',
+    ext: 'png',
+    mime: 'image/png',
+    quality: 1,
+    note: '无损格式，适合打印、收藏和继续编辑。',
+  },
+  jpeg: {
+    key: 'jpeg',
+    label: 'JPEG',
+    ext: 'jpg',
+    mime: 'image/jpeg',
+    quality: 0.94,
+    note: '体积更小，适合聊天分享；不支持透明背景。',
+  },
+  webp: {
+    key: 'webp',
+    label: 'WebP',
+    ext: 'webp',
+    mime: 'image/webp',
+    quality: 0.95,
+    note: '体积小、画质高，支持透明背景。',
+  },
+  svg: {
+    key: 'svg',
+    label: 'SVG',
+    ext: 'svg',
+    mime: 'image/svg+xml',
+    quality: 1,
+    note: '文字为矢量可编辑；原站底图、徽记和立绘以嵌入位图保留，字体已内嵌。',
+  },
+};
 
 const previewCanvas = $('#cardCanvas');
 const cardStage = $('#cardStage');
@@ -3888,6 +4302,7 @@ const state = {
   portraitLoading: null,
   exportOriginal: null,
   exportThumb: null,
+  exportFormat: 'png',
   exportBusy: false,
   modalStack: [],
   modalFocusStack: [],
@@ -4646,10 +5061,68 @@ async function buildExportCanvas(scale) {
   return canvas;
 }
 
-function exportFilename(suffix = '') {
+function activeExportFormat() {
+  return EXPORT_FORMATS[state.exportFormat] || EXPORT_FORMATS.png;
+}
+
+function exportFilename(extension = 'png', suffix = '') {
   const name = sanitizeFilename(state.card?.name || '未命名角色');
   const level = state.card?.level || 'SR';
-  return `卡牌工坊-${name}-${level}${suffix}.png`;
+  return `卡牌工坊-${name}-${level}${suffix}.${extension}`;
+}
+
+function updateExportFormatUI() {
+  const format = activeExportFormat();
+  const originalBtn = $('#downloadHdBtn');
+  const thumbBtn = $('#downloadStdBtn');
+  const shareBtn = $('#shareBtn');
+  const copyBtn = $('#copyBtn');
+  const nativeBridge = getNativeBridge();
+  const isSvg = format.key === 'svg';
+  const canNativeImage = Boolean(nativeBridge && typeof nativeBridge.saveImage === 'function');
+  const canNativePng = Boolean(nativeBridge && typeof nativeBridge.savePng === 'function');
+  const canNativeText = Boolean(nativeBridge && typeof nativeBridge.saveTextFile === 'function');
+  const nativeSave = isSvg ? canNativeText : (canNativeImage || canNativePng);
+
+  $$('.format-option').forEach((button) => {
+    const active = button.dataset.format === format.key;
+    button.classList.toggle('is-active', active);
+    button.setAttribute('aria-checked', active ? 'true' : 'false');
+  });
+
+  if (isSvg) {
+    originalBtn.innerHTML = nativeSave
+      ? '保存 SVG 文件 <small>886 × 1181 · 文字矢量</small>'
+      : '下载 SVG <small>886 × 1181 · 文字矢量</small>';
+    thumbBtn.hidden = true;
+  } else {
+    originalBtn.innerHTML = nativeSave
+      ? '保存原图到相册 <small>886 × 1181</small>'
+      : `下载原图 ${format.label} <small>886 × 1181</small>`;
+    thumbBtn.hidden = false;
+    thumbBtn.innerHTML = nativeSave
+      ? '保存缩略图到相册 <small>443 × 591</small>'
+      : `下载缩略图 ${format.label} <small>443 × 591</small>`;
+  }
+
+  shareBtn.hidden = Boolean(nativeBridge) || isSvg || !navigator.share;
+  copyBtn.hidden = Boolean(nativeBridge) || format.key !== 'png'
+    || !(navigator.clipboard && window.ClipboardItem);
+  $('#formatNote').textContent = format.note;
+  $('#exportFormatSpec').textContent = format.label;
+  $('#exportFile').textContent = exportFilename(format.ext);
+
+  if (nativeBridge) {
+    $('#exportHint').textContent = isSvg
+      ? 'SVG 会保存到系统下载目录的「卡牌工坊」文件夹。'
+      : '图片会保存到系统相册的「卡牌工坊」文件夹。';
+  } else if (isSvg) {
+    $('#exportHint').textContent = 'SVG 内嵌字体和卡面素材，可直接用浏览器、Illustrator 等打开；文字可编辑。';
+  } else if (isMobileViewport()) {
+    $('#exportHint').textContent = '手机上也可以长按上方预览图，直接保存到相册或分享。';
+  } else {
+    $('#exportHint').textContent = '所有导出都在本机完成。若下载被浏览器拦截，可右键上方图片另存为。';
+  }
 }
 
 async function openExportModal() {
@@ -4661,30 +5134,20 @@ async function openExportModal() {
   const thumbBtn = $('#downloadStdBtn');
   const shareBtn = $('#shareBtn');
   const copyBtn = $('#copyBtn');
-  const nativeBridge = getNativeBridge();
   const name = String(state.card.name || '').trim() || '未命名角色';
 
-  originalBtn.innerHTML = nativeBridge
-    ? '保存原图到相册 <small>886 × 1181</small>'
-    : '下载原图 PNG <small>886 × 1181</small>';
-  thumbBtn.innerHTML = nativeBridge
-    ? '保存缩略图到相册 <small>443 × 591</small>'
-    : '下载缩略图 PNG <small>443 × 591</small>';
   state.exportBusy = false;
+  state.exportOriginal = null;
+  state.exportThumb = null;
   generating.hidden = false;
   generating.innerHTML = '<span class="spinner"></span>正在渲染原图尺寸…';
   preview.removeAttribute('src');
   originalBtn.disabled = true;
   thumbBtn.disabled = true;
-  shareBtn.hidden = Boolean(nativeBridge) || !navigator.share;
-  copyBtn.hidden = Boolean(nativeBridge) || !(navigator.clipboard && window.ClipboardItem);
+  shareBtn.hidden = true;
+  copyBtn.hidden = true;
   $('#exportName').textContent = name;
-  $('#exportFile').textContent = exportFilename('');
-  $('#exportHint').textContent = nativeBridge
-    ? '图片会保存到系统相册的「卡牌工坊」文件夹。'
-    : isMobileViewport()
-      ? '手机上也可以长按上方预览图，直接保存到相册或分享。'
-      : '所有导出都在本机完成。若下载被浏览器拦截，可右键上方图片另存为。';
+  updateExportFormatUI();
 
   await new Promise((resolve) => setTimeout(resolve, 40));
 
@@ -4707,7 +5170,7 @@ async function openExportModal() {
     generating.hidden = true;
     originalBtn.disabled = false;
     thumbBtn.disabled = false;
-    $('#exportFile').textContent = exportFilename('');
+    updateExportFormatUI();
   } catch (error) {
     console.error(error);
     generating.innerHTML = '<span class="spinner"></span>渲染失败，请重试';
@@ -4715,15 +5178,62 @@ async function openExportModal() {
   }
 }
 
+async function downloadSvgExport() {
+  if (state.exportBusy) return;
+  state.exportBusy = true;
+  const generating = $('#exportGenerating');
+  const originalBtn = $('#downloadHdBtn');
+  const thumbBtn = $('#downloadStdBtn');
+  generating.hidden = false;
+  generating.innerHTML = '<span class="spinner"></span>正在生成矢量 SVG…';
+  originalBtn.disabled = true;
+  thumbBtn.disabled = true;
+  try {
+    const svg = await buildCardSvg(state.card);
+    const filename = exportFilename('svg');
+    const nativeBridge = getNativeBridge();
+    if (nativeBridge && typeof nativeBridge.saveTextFile === 'function') {
+      const result = String(nativeBridge.saveTextFile(svg, 'image/svg+xml', filename));
+      if (result === 'ok') {
+        showToast('SVG 已保存到 Downloads/卡牌工坊');
+      } else {
+        console.error('Native SVG save failed:', result);
+        showToast('保存 SVG 失败，请检查存储空间', 'error');
+      }
+    } else {
+      const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+      downloadBlob(blob, filename);
+      showToast('SVG（文字矢量）已开始下载');
+    }
+  } catch (error) {
+    console.error(error);
+    showToast('SVG 生成失败，请稍后重试', 'error');
+  } finally {
+    state.exportBusy = false;
+    generating.hidden = true;
+    originalBtn.disabled = false;
+    thumbBtn.disabled = false;
+    updateExportFormatUI();
+  }
+}
+
 async function downloadExport(kind) {
+  const format = activeExportFormat();
+  if (format.key === 'svg') {
+    if (kind === 'thumb') return;
+    await downloadSvgExport();
+    return;
+  }
+
   const canvas = kind === 'thumb' ? state.exportThumb : state.exportOriginal;
   if (!canvas || state.exportBusy) return;
   state.exportBusy = true;
   try {
+    const filename = exportFilename(format.ext, kind === 'thumb' ? '-thumb' : '');
     const nativeBridge = getNativeBridge();
-    if (nativeBridge && typeof nativeBridge.savePng === 'function') {
-      const filename = exportFilename(kind === 'thumb' ? '-thumb' : '');
-      const result = String(nativeBridge.savePng(canvas.toDataURL('image/png'), filename));
+    if (nativeBridge && typeof nativeBridge.saveImage === 'function') {
+      const dataUrl = canvas.toDataURL(format.mime, format.quality);
+      const result = String(nativeBridge.saveImage(dataUrl, format.mime, filename));
       if (result === 'ok') {
         showToast('已保存到系统相册 · Pictures/卡牌工坊');
       } else {
@@ -4732,10 +5242,22 @@ async function downloadExport(kind) {
       }
       return;
     }
+    if (format.key === 'png' && nativeBridge && typeof nativeBridge.savePng === 'function') {
+      const result = String(nativeBridge.savePng(canvas.toDataURL('image/png'), filename));
+      if (result === 'ok') {
+        showToast('已保存到系统相册 · Pictures/卡牌工坊');
+        return;
+      }
+    }
 
-    const blob = await toBlob(canvas, 'image/png');
-    downloadBlob(blob, exportFilename(kind === 'thumb' ? '-thumb' : ''));
-    showToast(kind === 'thumb' ? '缩略图 PNG 已开始下载' : '原图 PNG 已开始下载');
+    let blob = await toBlob(canvas, format.mime, format.quality);
+    let finalFormat = format;
+    if (blob.type && blob.type !== format.mime) {
+      blob = await toBlob(canvas, 'image/png');
+      finalFormat = EXPORT_FORMATS.png;
+    }
+    downloadBlob(blob, exportFilename(finalFormat.ext, kind === 'thumb' ? '-thumb' : ''));
+    showToast(`${kind === 'thumb' ? '缩略图' : '原图'} ${finalFormat.label} 已开始下载`);
   } catch (error) {
     console.error(error);
     showToast('下载失败，请长按预览图保存', 'error');
@@ -4746,9 +5268,16 @@ async function downloadExport(kind) {
 
 async function shareExport() {
   if (!state.exportOriginal) return;
+  const format = activeExportFormat();
+  if (format.key === 'svg') return;
   try {
-    const blob = await toBlob(state.exportOriginal, 'image/png');
-    const file = new File([blob], exportFilename(''), { type: 'image/png' });
+    let blob = await toBlob(state.exportOriginal, format.mime, format.quality);
+    let finalFormat = format;
+    if (blob.type && blob.type !== format.mime) {
+      blob = await toBlob(state.exportOriginal, 'image/png');
+      finalFormat = EXPORT_FORMATS.png;
+    }
+    const file = new File([blob], exportFilename(finalFormat.ext), { type: finalFormat.mime });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
       await navigator.share({
         files: [file],
@@ -4756,7 +5285,7 @@ async function shareExport() {
         text: '用卡牌工坊制作的角色卡牌',
       });
     } else {
-      downloadBlob(blob, exportFilename(''));
+      downloadBlob(blob, exportFilename(finalFormat.ext));
       showToast('当前浏览器不支持直接分享，已开始下载');
     }
   } catch (error) {
@@ -4768,7 +5297,7 @@ async function shareExport() {
 }
 
 async function copyExport() {
-  if (!state.exportOriginal) return;
+  if (!state.exportOriginal || activeExportFormat().key !== 'png') return;
   try {
     const blob = await toBlob(state.exportOriginal, 'image/png');
     await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
@@ -5354,6 +5883,13 @@ function bindEditorEvents() {
   $('#downloadStdBtn').addEventListener('click', () => downloadExport('thumb'));
   $('#shareBtn').addEventListener('click', shareExport);
   $('#copyBtn').addEventListener('click', copyExport);
+  $$('.format-option').forEach((button) => {
+    button.addEventListener('click', () => {
+      if (!EXPORT_FORMATS[button.dataset.format]) return;
+      state.exportFormat = button.dataset.format;
+      updateExportFormatUI();
+    });
+  });
 
   document.addEventListener('keydown', (event) => {
     const meta = event.ctrlKey || event.metaKey;

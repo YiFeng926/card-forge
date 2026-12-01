@@ -358,8 +358,23 @@
         <div class="export-info">
           <p class="export-name" id="exportName">未命名角色</p>
           <p class="export-file" id="exportFile">card-forge-untitled.png</p>
+          <div class="format-picker" id="formatPicker" role="radiogroup" aria-label="导出格式">
+            <button class="format-option is-active" type="button" role="radio" aria-checked="true" data-format="png">
+              <strong>PNG</strong><small>无损</small>
+            </button>
+            <button class="format-option" type="button" role="radio" aria-checked="false" data-format="jpeg">
+              <strong>JPEG</strong><small>体积小</small>
+            </button>
+            <button class="format-option" type="button" role="radio" aria-checked="false" data-format="webp">
+              <strong>WebP</strong><small>高压缩</small>
+            </button>
+            <button class="format-option" type="button" role="radio" aria-checked="false" data-format="svg">
+              <strong>SVG</strong><small>矢量文字</small>
+            </button>
+          </div>
+          <p class="format-note" id="formatNote">无损格式，适合打印、收藏和继续编辑。</p>
           <div class="export-specs">
-            <span>PNG</span><span>sRGB</span><span>886 : 1181</span>
+            <span id="exportFormatSpec">PNG</span><span>sRGB</span><span>886 : 1181</span>
           </div>
           <div class="export-actions">
             <button class="btn btn-primary btn-block" type="button" id="downloadHdBtn" disabled>下载原图 PNG <small>886 × 1181</small></button>
@@ -404,7 +419,7 @@
           <ol class="help-steps">
             <li><span>1</span><p><strong>选等级、填角色：</strong>选择 SR / SSR / UR 模板，输入姓名、编号、种类与属性。</p></li>
             <li><span>2</span><p><strong>上传透明底立绘：</strong>在卡面上拖动图片调整位置，滚轮或双指缩放。默认 50% 宽度叠加，透明背景 PNG 效果最佳。</p></li>
-            <li><span>3</span><p><strong>导出 PNG：</strong>原图 886×1181 适合打印与收藏，缩略图 443×591 适合桌游模拟器与社交平台。</p></li>
+            <li><span>3</span><p><strong>导出多种格式：</strong>支持 PNG / JPEG / WebP / SVG。原图 886×1181 适合打印与收藏，缩略图 443×591 适合桌游模拟器与社交平台；SVG 的文字是矢量，底图与徽记内嵌为位图。</p></li>
           </ol>
         </section>
         <section>

@@ -19,6 +19,7 @@ import {
 } from './utils.js';
 import {
   renderCard,
+  buildCardSvg,
   preloadPortrait,
   isPortraitCached,
   renderThumbnail,
@@ -35,6 +36,41 @@ const CARD_H = CARD_SIZE.height;
 const PREVIEW_SCALE = 1;
 const SKILL_LIMIT = 2;
 const DESCRIPTION_WARN_LENGTH = 86;
+
+const EXPORT_FORMATS = {
+  png: {
+    key: 'png',
+    label: 'PNG',
+    ext: 'png',
+    mime: 'image/png',
+    quality: 1,
+    note: '无损格式，适合打印、收藏和继续编辑。',
+  },
+  jpeg: {
+    key: 'jpeg',
+    label: 'JPEG',
+    ext: 'jpg',
+    mime: 'image/jpeg',
+    quality: 0.94,
+    note: '体积更小，适合聊天分享；不支持透明背景。',
+  },
+  webp: {
+    key: 'webp',
+    label: 'WebP',
+    ext: 'webp',
+    mime: 'image/webp',
+    quality: 0.95,
+    note: '体积小、画质高，支持透明背景。',
+  },
+  svg: {
+    key: 'svg',
+    label: 'SVG',
+    ext: 'svg',
+    mime: 'image/svg+xml',
+    quality: 1,
+    note: '文字为矢量可编辑；原站底图、徽记和立绘以嵌入位图保留，字体已内嵌。',
+  },
+};
 
 const previewCanvas = $('#cardCanvas');
 const cardStage = $('#cardStage');
@@ -62,6 +98,7 @@ const state = {
   portraitLoading: null,
   exportOriginal: null,
   exportThumb: null,
+  exportFormat: 'png',
   exportBusy: false,
   modalStack: [],
   modalFocusStack: [],
@@ -820,10 +857,68 @@ async function buildExportCanvas(scale) {
   return canvas;
 }
 
-function exportFilename(suffix = '') {
+function activeExportFormat() {
+  return EXPORT_FORMATS[state.exportFormat] || EXPORT_FORMATS.png;
+}
+
+function exportFilename(extension = 'png', suffix = '') {
   const name = sanitizeFilename(state.card?.name || '未命名角色');
   const level = state.card?.level || 'SR';
-  return `卡牌工坊-${name}-${level}${suffix}.png`;
+  return `卡牌工坊-${name}-${level}${suffix}.${extension}`;
+}
+
+function updateExportFormatUI() {
+  const format = activeExportFormat();
+  const originalBtn = $('#downloadHdBtn');
+  const thumbBtn = $('#downloadStdBtn');
+  const shareBtn = $('#shareBtn');
+  const copyBtn = $('#copyBtn');
+  const nativeBridge = getNativeBridge();
+  const isSvg = format.key === 'svg';
+  const canNativeImage = Boolean(nativeBridge && typeof nativeBridge.saveImage === 'function');
+  const canNativePng = Boolean(nativeBridge && typeof nativeBridge.savePng === 'function');
+  const canNativeText = Boolean(nativeBridge && typeof nativeBridge.saveTextFile === 'function');
+  const nativeSave = isSvg ? canNativeText : (canNativeImage || canNativePng);
+
+  $$('.format-option').forEach((button) => {
+    const active = button.dataset.format === format.key;
+    button.classList.toggle('is-active', active);
+    button.setAttribute('aria-checked', active ? 'true' : 'false');
+  });
+
+  if (isSvg) {
+    originalBtn.innerHTML = nativeSave
+      ? '保存 SVG 文件 <small>886 × 1181 · 文字矢量</small>'
+      : '下载 SVG <small>886 × 1181 · 文字矢量</small>';
+    thumbBtn.hidden = true;
+  } else {
+    originalBtn.innerHTML = nativeSave
+      ? '保存原图到相册 <small>886 × 1181</small>'
+      : `下载原图 ${format.label} <small>886 × 1181</small>`;
+    thumbBtn.hidden = false;
+    thumbBtn.innerHTML = nativeSave
+      ? '保存缩略图到相册 <small>443 × 591</small>'
+      : `下载缩略图 ${format.label} <small>443 × 591</small>`;
+  }
+
+  shareBtn.hidden = Boolean(nativeBridge) || isSvg || !navigator.share;
+  copyBtn.hidden = Boolean(nativeBridge) || format.key !== 'png'
+    || !(navigator.clipboard && window.ClipboardItem);
+  $('#formatNote').textContent = format.note;
+  $('#exportFormatSpec').textContent = format.label;
+  $('#exportFile').textContent = exportFilename(format.ext);
+
+  if (nativeBridge) {
+    $('#exportHint').textContent = isSvg
+      ? 'SVG 会保存到系统下载目录的「卡牌工坊」文件夹。'
+      : '图片会保存到系统相册的「卡牌工坊」文件夹。';
+  } else if (isSvg) {
+    $('#exportHint').textContent = 'SVG 内嵌字体和卡面素材，可直接用浏览器、Illustrator 等打开；文字可编辑。';
+  } else if (isMobileViewport()) {
+    $('#exportHint').textContent = '手机上也可以长按上方预览图，直接保存到相册或分享。';
+  } else {
+    $('#exportHint').textContent = '所有导出都在本机完成。若下载被浏览器拦截，可右键上方图片另存为。';
+  }
 }
 
 async function openExportModal() {
@@ -835,30 +930,20 @@ async function openExportModal() {
   const thumbBtn = $('#downloadStdBtn');
   const shareBtn = $('#shareBtn');
   const copyBtn = $('#copyBtn');
-  const nativeBridge = getNativeBridge();
   const name = String(state.card.name || '').trim() || '未命名角色';
 
-  originalBtn.innerHTML = nativeBridge
-    ? '保存原图到相册 <small>886 × 1181</small>'
-    : '下载原图 PNG <small>886 × 1181</small>';
-  thumbBtn.innerHTML = nativeBridge
-    ? '保存缩略图到相册 <small>443 × 591</small>'
-    : '下载缩略图 PNG <small>443 × 591</small>';
   state.exportBusy = false;
+  state.exportOriginal = null;
+  state.exportThumb = null;
   generating.hidden = false;
   generating.innerHTML = '<span class="spinner"></span>正在渲染原图尺寸…';
   preview.removeAttribute('src');
   originalBtn.disabled = true;
   thumbBtn.disabled = true;
-  shareBtn.hidden = Boolean(nativeBridge) || !navigator.share;
-  copyBtn.hidden = Boolean(nativeBridge) || !(navigator.clipboard && window.ClipboardItem);
+  shareBtn.hidden = true;
+  copyBtn.hidden = true;
   $('#exportName').textContent = name;
-  $('#exportFile').textContent = exportFilename('');
-  $('#exportHint').textContent = nativeBridge
-    ? '图片会保存到系统相册的「卡牌工坊」文件夹。'
-    : isMobileViewport()
-      ? '手机上也可以长按上方预览图，直接保存到相册或分享。'
-      : '所有导出都在本机完成。若下载被浏览器拦截，可右键上方图片另存为。';
+  updateExportFormatUI();
 
   await new Promise((resolve) => setTimeout(resolve, 40));
 
@@ -881,7 +966,7 @@ async function openExportModal() {
     generating.hidden = true;
     originalBtn.disabled = false;
     thumbBtn.disabled = false;
-    $('#exportFile').textContent = exportFilename('');
+    updateExportFormatUI();
   } catch (error) {
     console.error(error);
     generating.innerHTML = '<span class="spinner"></span>渲染失败，请重试';
@@ -889,15 +974,62 @@ async function openExportModal() {
   }
 }
 
+async function downloadSvgExport() {
+  if (state.exportBusy) return;
+  state.exportBusy = true;
+  const generating = $('#exportGenerating');
+  const originalBtn = $('#downloadHdBtn');
+  const thumbBtn = $('#downloadStdBtn');
+  generating.hidden = false;
+  generating.innerHTML = '<span class="spinner"></span>正在生成矢量 SVG…';
+  originalBtn.disabled = true;
+  thumbBtn.disabled = true;
+  try {
+    const svg = await buildCardSvg(state.card);
+    const filename = exportFilename('svg');
+    const nativeBridge = getNativeBridge();
+    if (nativeBridge && typeof nativeBridge.saveTextFile === 'function') {
+      const result = String(nativeBridge.saveTextFile(svg, 'image/svg+xml', filename));
+      if (result === 'ok') {
+        showToast('SVG 已保存到 Downloads/卡牌工坊');
+      } else {
+        console.error('Native SVG save failed:', result);
+        showToast('保存 SVG 失败，请检查存储空间', 'error');
+      }
+    } else {
+      const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+      downloadBlob(blob, filename);
+      showToast('SVG（文字矢量）已开始下载');
+    }
+  } catch (error) {
+    console.error(error);
+    showToast('SVG 生成失败，请稍后重试', 'error');
+  } finally {
+    state.exportBusy = false;
+    generating.hidden = true;
+    originalBtn.disabled = false;
+    thumbBtn.disabled = false;
+    updateExportFormatUI();
+  }
+}
+
 async function downloadExport(kind) {
+  const format = activeExportFormat();
+  if (format.key === 'svg') {
+    if (kind === 'thumb') return;
+    await downloadSvgExport();
+    return;
+  }
+
   const canvas = kind === 'thumb' ? state.exportThumb : state.exportOriginal;
   if (!canvas || state.exportBusy) return;
   state.exportBusy = true;
   try {
+    const filename = exportFilename(format.ext, kind === 'thumb' ? '-thumb' : '');
     const nativeBridge = getNativeBridge();
-    if (nativeBridge && typeof nativeBridge.savePng === 'function') {
-      const filename = exportFilename(kind === 'thumb' ? '-thumb' : '');
-      const result = String(nativeBridge.savePng(canvas.toDataURL('image/png'), filename));
+    if (nativeBridge && typeof nativeBridge.saveImage === 'function') {
+      const dataUrl = canvas.toDataURL(format.mime, format.quality);
+      const result = String(nativeBridge.saveImage(dataUrl, format.mime, filename));
       if (result === 'ok') {
         showToast('已保存到系统相册 · Pictures/卡牌工坊');
       } else {
@@ -906,10 +1038,22 @@ async function downloadExport(kind) {
       }
       return;
     }
+    if (format.key === 'png' && nativeBridge && typeof nativeBridge.savePng === 'function') {
+      const result = String(nativeBridge.savePng(canvas.toDataURL('image/png'), filename));
+      if (result === 'ok') {
+        showToast('已保存到系统相册 · Pictures/卡牌工坊');
+        return;
+      }
+    }
 
-    const blob = await toBlob(canvas, 'image/png');
-    downloadBlob(blob, exportFilename(kind === 'thumb' ? '-thumb' : ''));
-    showToast(kind === 'thumb' ? '缩略图 PNG 已开始下载' : '原图 PNG 已开始下载');
+    let blob = await toBlob(canvas, format.mime, format.quality);
+    let finalFormat = format;
+    if (blob.type && blob.type !== format.mime) {
+      blob = await toBlob(canvas, 'image/png');
+      finalFormat = EXPORT_FORMATS.png;
+    }
+    downloadBlob(blob, exportFilename(finalFormat.ext, kind === 'thumb' ? '-thumb' : ''));
+    showToast(`${kind === 'thumb' ? '缩略图' : '原图'} ${finalFormat.label} 已开始下载`);
   } catch (error) {
     console.error(error);
     showToast('下载失败，请长按预览图保存', 'error');
@@ -920,9 +1064,16 @@ async function downloadExport(kind) {
 
 async function shareExport() {
   if (!state.exportOriginal) return;
+  const format = activeExportFormat();
+  if (format.key === 'svg') return;
   try {
-    const blob = await toBlob(state.exportOriginal, 'image/png');
-    const file = new File([blob], exportFilename(''), { type: 'image/png' });
+    let blob = await toBlob(state.exportOriginal, format.mime, format.quality);
+    let finalFormat = format;
+    if (blob.type && blob.type !== format.mime) {
+      blob = await toBlob(state.exportOriginal, 'image/png');
+      finalFormat = EXPORT_FORMATS.png;
+    }
+    const file = new File([blob], exportFilename(finalFormat.ext), { type: finalFormat.mime });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
       await navigator.share({
         files: [file],
@@ -930,7 +1081,7 @@ async function shareExport() {
         text: '用卡牌工坊制作的角色卡牌',
       });
     } else {
-      downloadBlob(blob, exportFilename(''));
+      downloadBlob(blob, exportFilename(finalFormat.ext));
       showToast('当前浏览器不支持直接分享，已开始下载');
     }
   } catch (error) {
@@ -942,7 +1093,7 @@ async function shareExport() {
 }
 
 async function copyExport() {
-  if (!state.exportOriginal) return;
+  if (!state.exportOriginal || activeExportFormat().key !== 'png') return;
   try {
     const blob = await toBlob(state.exportOriginal, 'image/png');
     await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
@@ -1528,6 +1679,13 @@ function bindEditorEvents() {
   $('#downloadStdBtn').addEventListener('click', () => downloadExport('thumb'));
   $('#shareBtn').addEventListener('click', shareExport);
   $('#copyBtn').addEventListener('click', copyExport);
+  $$('.format-option').forEach((button) => {
+    button.addEventListener('click', () => {
+      if (!EXPORT_FORMATS[button.dataset.format]) return;
+      state.exportFormat = button.dataset.format;
+      updateExportFormatUI();
+    });
+  });
 
   document.addEventListener('keydown', (event) => {
     const meta = event.ctrlKey || event.metaKey;

@@ -1,6 +1,6 @@
 /* Card Forge service worker: offline-first shell. */
 
-const CACHE_VERSION = 'card-forge-v7';
+const CACHE_VERSION = 'card-forge-v8';
 const CORE_ASSETS = [
   './',
   './index.html',

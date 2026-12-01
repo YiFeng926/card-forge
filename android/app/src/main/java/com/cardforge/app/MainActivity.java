@@ -202,6 +202,11 @@ public class MainActivity extends Activity {
     private class AndroidBridge {
         @JavascriptInterface
         public String savePng(String dataUrl, String filename) {
+            return saveImage(dataUrl, "image/png", filename);
+        }
+
+        @JavascriptInterface
+        public String saveImage(String dataUrl, String mimeType, String filename) {
             Uri uri = null;
             try {
                 if (dataUrl == null) return "error:no-data";
@@ -209,17 +214,15 @@ public class MainActivity extends Activity {
                 if (comma < 0) return "error:bad-data-url";
                 byte[] bytes = Base64.decode(dataUrl.substring(comma + 1), Base64.DEFAULT);
 
-                String safeName = filename == null || filename.trim().isEmpty()
-                        ? "card.png"
-                        : filename.trim();
-                safeName = safeName.replaceAll("[\\\\/:*?\"<>|\\r\\n]+", "_");
-                if (!safeName.toLowerCase(Locale.ROOT).endsWith(".png")) {
-                    safeName += ".png";
-                }
+                String mime = mimeType == null || mimeType.trim().isEmpty()
+                        ? "image/png"
+                        : mimeType.trim();
+                String safeName = safeFilename(filename, "card.png");
+                safeName = ensureExtension(safeName, mime);
 
                 ContentValues values = new ContentValues();
                 values.put(MediaStore.Images.Media.DISPLAY_NAME, safeName);
-                values.put(MediaStore.Images.Media.MIME_TYPE, "image/png");
+                values.put(MediaStore.Images.Media.MIME_TYPE, mime);
                 values.put(
                         MediaStore.Images.Media.RELATIVE_PATH,
                         Environment.DIRECTORY_PICTURES + "/卡牌工坊"
@@ -249,13 +252,80 @@ public class MainActivity extends Activity {
                 ).show());
                 return "ok";
             } catch (Exception error) {
-                if (uri != null) {
-                    try {
-                        getContentResolver().delete(uri, null, null);
-                    } catch (Exception ignored) {
-                    }
-                }
+                deleteQuietly(uri);
                 return "error:" + error.getClass().getSimpleName();
+            }
+        }
+
+        @JavascriptInterface
+        public String saveTextFile(String content, String mimeType, String filename) {
+            Uri uri = null;
+            try {
+                if (content == null) return "error:no-data";
+                String mime = mimeType == null || mimeType.trim().isEmpty()
+                        ? "text/plain"
+                        : mimeType.trim();
+                String safeName = ensureExtension(safeFilename(filename, "card.svg"), mime);
+                byte[] bytes = content.getBytes("UTF-8");
+
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.Downloads.DISPLAY_NAME, safeName);
+                values.put(MediaStore.Downloads.MIME_TYPE, mime);
+                values.put(
+                        MediaStore.Downloads.RELATIVE_PATH,
+                        Environment.DIRECTORY_DOWNLOADS + "/卡牌工坊"
+                );
+                values.put(MediaStore.Downloads.IS_PENDING, 1);
+
+                uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                if (uri == null) return "error:no-uri";
+
+                try (OutputStream stream = getContentResolver().openOutputStream(uri)) {
+                    if (stream == null) return "error:no-stream";
+                    stream.write(bytes);
+                    stream.flush();
+                }
+
+                values.clear();
+                values.put(MediaStore.Downloads.IS_PENDING, 0);
+                getContentResolver().update(uri, values, null, null);
+
+                runOnUiThread(() -> Toast.makeText(
+                        MainActivity.this,
+                        "SVG 已保存到 Downloads/卡牌工坊",
+                        Toast.LENGTH_SHORT
+                ).show());
+                return "ok";
+            } catch (Exception error) {
+                deleteQuietly(uri);
+                return "error:" + error.getClass().getSimpleName();
+            }
+        }
+
+        private String safeFilename(String filename, String fallback) {
+            String safeName = filename == null || filename.trim().isEmpty()
+                    ? fallback
+                    : filename.trim();
+            return safeName.replaceAll("[\\\\/:*?\"<>|\\r\\n]+", "_");
+        }
+
+        private String ensureExtension(String filename, String mime) {
+            String lower = filename.toLowerCase(Locale.ROOT);
+            if (lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg")
+                    || lower.endsWith(".webp") || lower.endsWith(".svg")) {
+                return filename;
+            }
+            if ("image/jpeg".equals(mime)) return filename + ".jpg";
+            if ("image/webp".equals(mime)) return filename + ".webp";
+            if ("image/svg+xml".equals(mime)) return filename + ".svg";
+            return filename + ".png";
+        }
+
+        private void deleteQuietly(Uri uri) {
+            if (uri == null) return;
+            try {
+                getContentResolver().delete(uri, null, null);
+            } catch (Exception ignored) {
             }
         }
     }
