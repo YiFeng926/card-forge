@@ -52,6 +52,21 @@ desktop\release\卡牌工坊-Windows-x64.zip   (约 153 MB)
 - 桌面版使用 Electron 45，构建说明见 [`desktop/README.md`](./desktop/README.md)
 - 压缩包 SHA-256：`A5B35FD5F4DB1F6CF47877CF09187B25AA9D211C9D3E10DF348A0D56D3D9E894`
 
+## 本地可分享的 Android 软件
+
+签名 APK 位于：
+
+```text
+dist\卡牌工坊-Android.apk
+```
+
+- 系统要求：Android 10（API 29）及以上
+- 完全离线，安装后不需要网络
+- 安装时需允许「安装未知应用」
+- 立绘可调用系统图片选择器；导出会保存到系统相册 `Pictures/卡牌工坊`
+- 构建说明见 [`android/README.md`](./android/README.md)
+- SHA-256：`F0D2DE609DD97F55DD44D78E0DAE8E5649EA88479574F629D52A58E5BB494674`
+
 ## 最快开始
 
 ### 方式一：单文件离线版（推荐给只想马上用的人）
@@ -112,9 +127,11 @@ card-forge/
 ├── server.mjs                 # 零依赖本地静态服务器
 ├── 启动卡牌工坊.cmd           # Windows 一键启动
 ├── desktop/                    # Windows 本地版（Electron 外壳 + 构建脚本）
+├── android/                    # Android 版（WebView 外壳 + 构建脚本）
 ├── dist/
 │   ├── 卡牌工坊.html          # 单文件离线版（中文名）
-│   └── card-forge.html        # 单文件离线版（英文名）
+│   ├── card-forge.html        # 单文件离线版（英文名）
+│   └── 卡牌工坊-Android.apk   # 已签名 Android 安装包
 └── tools/
     ├── build-standalone.py    # 生成单文件版（自动内联素材与字体）
     ├── make_ui_overlays.py    # 从底图提取透明卡框/属性吊牌图层

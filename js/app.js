@@ -592,6 +592,12 @@ function updatePortraitZoom(value) {
 /* Canvas gestures                                                     */
 /* ------------------------------------------------------------------ */
 
+function getNativeBridge() {
+  return typeof window !== 'undefined' && window.AndroidCardForge
+    ? window.AndroidCardForge
+    : null;
+}
+
 function canvasPoint(event) {
   return { x: event.clientX, y: event.clientY };
 }
@@ -829,21 +835,30 @@ async function openExportModal() {
   const thumbBtn = $('#downloadStdBtn');
   const shareBtn = $('#shareBtn');
   const copyBtn = $('#copyBtn');
+  const nativeBridge = getNativeBridge();
   const name = String(state.card.name || '').trim() || '未命名角色';
 
+  hdBtn.innerHTML = nativeBridge
+    ? '保存原图到相册 <small>886 × 1181</small>'
+    : '下载原图 PNG <small>886 × 1181</small>';
+  stdBtn.innerHTML = nativeBridge
+    ? '保存缩略图到相册 <small>443 × 591</small>'
+    : '下载缩略图 PNG <small>443 × 591</small>';
   state.exportBusy = false;
   generating.hidden = false;
   generating.innerHTML = '<span class="spinner"></span>正在渲染原图尺寸…';
   preview.removeAttribute('src');
   originalBtn.disabled = true;
   thumbBtn.disabled = true;
-  shareBtn.hidden = !navigator.share;
-  copyBtn.hidden = !(navigator.clipboard && window.ClipboardItem);
+  shareBtn.hidden = Boolean(nativeBridge) || !navigator.share;
+  copyBtn.hidden = Boolean(nativeBridge) || !(navigator.clipboard && window.ClipboardItem);
   $('#exportName').textContent = name;
   $('#exportFile').textContent = exportFilename('');
-  $('#exportHint').textContent = isMobileViewport()
-    ? '手机上也可以长按上方预览图，直接保存到相册或分享。'
-    : '所有导出都在本机完成。若下载被浏览器拦截，可右键上方图片另存为。';
+  $('#exportHint').textContent = nativeBridge
+    ? '图片会保存到系统相册的「卡牌工坊」文件夹。'
+    : isMobileViewport()
+      ? '手机上也可以长按上方预览图，直接保存到相册或分享。'
+      : '所有导出都在本机完成。若下载被浏览器拦截，可右键上方图片另存为。';
 
   await new Promise((resolve) => setTimeout(resolve, 40));
 
@@ -879,6 +894,19 @@ async function downloadExport(kind) {
   if (!canvas || state.exportBusy) return;
   state.exportBusy = true;
   try {
+    const nativeBridge = getNativeBridge();
+    if (nativeBridge && typeof nativeBridge.savePng === 'function') {
+      const filename = exportFilename(kind === 'thumb' ? '-thumb' : '');
+      const result = String(nativeBridge.savePng(canvas.toDataURL('image/png'), filename));
+      if (result === 'ok') {
+        showToast('已保存到系统相册 · Pictures/卡牌工坊');
+      } else {
+        console.error('Native save failed:', result);
+        showToast('保存到相册失败，请检查存储空间', 'error');
+      }
+      return;
+    }
+
     const blob = await toBlob(canvas, 'image/png');
     downloadBlob(blob, exportFilename(kind === 'thumb' ? '-thumb' : ''));
     showToast(kind === 'thumb' ? '缩略图 PNG 已开始下载' : '原图 PNG 已开始下载');
@@ -1619,6 +1647,7 @@ function setupInstall() {
 }
 
 function registerServiceWorker() {
+  if (getNativeBridge()) return;
   if (!('serviceWorker' in navigator)) return;
   if (!location.protocol.startsWith('http')) return;
   window.addEventListener('load', () => {
