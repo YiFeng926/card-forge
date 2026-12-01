@@ -36,6 +36,7 @@ const CARD_H = CARD_SIZE.height;
 const PREVIEW_SCALE = 1;
 const SKILL_LIMIT = 2;
 const DESCRIPTION_WARN_LENGTH = 86;
+const DESCRIPTION_LIMIT = 240;
 
 const EXPORT_FORMATS = {
   png: {
@@ -128,7 +129,7 @@ function normalizeSkill(raw = {}) {
     id: raw.id || uid(),
     name: String(raw.name || '').slice(0, 14),
     type: raw.type === 'passive' ? 'passive' : 'active',
-    description: String(raw.description || '').slice(0, 120),
+    description: String(raw.description || '').slice(0, DESCRIPTION_LIMIT),
   };
 }
 
@@ -366,8 +367,8 @@ function renderSkillsEditor() {
         </label>
       </div>
       <label class="field">
-        <span class="field-label">技能描述<small class="skill-desc-count">${Array.from(skill.description).length}/120</small></span>
-        <textarea data-skill-field="description" rows="2" maxlength="120" placeholder="描述技能触发的时机与效果…">${escapeHTML(skill.description)}</textarea>
+        <span class="field-label">技能描述<small class="skill-desc-count">${Array.from(skill.description).length}/${DESCRIPTION_LIMIT}</small></span>
+        <textarea data-skill-field="description" rows="2" maxlength="${DESCRIPTION_LIMIT}" placeholder="描述技能触发的时机与效果…">${escapeHTML(skill.description)}</textarea>
       </label>
       <p class="inline-warning" data-skill-warning${Array.from(skill.description).length > DESCRIPTION_WARN_LENGTH ? '' : ' hidden'}>描述过长时，卡面上会自动截断显示。</p>
     `;
@@ -454,8 +455,8 @@ function renderUltimateEditor() {
         </label>
       </div>
       <label class="field">
-        <span class="field-label">绝技描述<small class="ultimate-desc-count">${Array.from(ultimate.description).length}/120</small></span>
-        <textarea data-ultimate-field="description" rows="2" maxlength="120" placeholder="描述绝技的触发条件与效果…">${escapeHTML(ultimate.description)}</textarea>
+        <span class="field-label">绝技描述<small class="ultimate-desc-count">${Array.from(ultimate.description).length}/${DESCRIPTION_LIMIT}</small></span>
+        <textarea data-ultimate-field="description" rows="2" maxlength="${DESCRIPTION_LIMIT}" placeholder="描述绝技的触发条件与效果…">${escapeHTML(ultimate.description)}</textarea>
       </label>
       <p class="inline-warning" data-ultimate-warning${Array.from(ultimate.description).length > DESCRIPTION_WARN_LENGTH ? '' : ' hidden'}>描述过长时，卡面上会自动截断显示。</p>
     </div>
@@ -1714,7 +1715,7 @@ function handleSkillInput(target) {
   if (!field) return;
   skill[field] = field === 'type' ? target.value : Array.from(target.value).join('');
   editor.querySelector('.skill-name-count').textContent = `${Array.from(skill.name).length}/14`;
-  editor.querySelector('.skill-desc-count').textContent = `${Array.from(skill.description).length}/120`;
+  editor.querySelector('.skill-desc-count').textContent = `${Array.from(skill.description).length}/${DESCRIPTION_LIMIT}`;
   const warning = editor.querySelector('[data-skill-warning]');
   if (warning) warning.hidden = Array.from(skill.description).length <= DESCRIPTION_WARN_LENGTH;
   markChanged();
@@ -1727,7 +1728,7 @@ function handleUltimateInput(target) {
   const editor = $('[data-ultimate-editor]');
   if (editor) {
     editor.querySelector('.ultimate-name-count').textContent = `${Array.from(state.card.ultimate.name).length}/14`;
-    editor.querySelector('.ultimate-desc-count').textContent = `${Array.from(state.card.ultimate.description).length}/120`;
+    editor.querySelector('.ultimate-desc-count').textContent = `${Array.from(state.card.ultimate.description).length}/${DESCRIPTION_LIMIT}`;
     const warning = editor.querySelector('[data-ultimate-warning]');
     if (warning) warning.hidden = Array.from(state.card.ultimate.description).length <= DESCRIPTION_WARN_LENGTH;
   }

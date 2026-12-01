@@ -64,7 +64,7 @@ desktop\release\卡牌工坊-Windows-x64.zip   (约 153 MB)
 - 系统要求：Windows 10 / 11 x64
 - 软件未签名，首次运行可能出现 SmartScreen 提示
 - 桌面版使用 Electron 45，构建说明见 [`desktop/README.md`](./desktop/README.md)
-- 压缩包 SHA-256：`2EAF1BCDC705029D9E4C84934B0B775A2A1E5F0EF9161930A8BD37A48E28B4EE`
+- 压缩包 SHA-256：`70257138D78B6335FF1E3F62EB99AE092F49C96A8B92DB438CC7ED29BAF9CEAD`
 
 ## 本地可分享的 Android 软件
 
@@ -81,7 +81,7 @@ dist\卡牌工坊-Android.apk
 - PNG / JPEG / WebP 保存到系统相册 `Pictures/卡牌工坊`
 - SVG 保存到系统下载目录 `Download/卡牌工坊`
 - 构建说明见 [`android/README.md`](./android/README.md)
-- SHA-256：`5B8AE795EECD5B1DDCD76BAE2C50E508DFBEF55F797B57052232DE35F78A5D61`
+- SHA-256：`DAAA49625F0661FD1295FEE97E369AB44F9521538D43BF6664E9D642FCD23F2A`
 
 <p align="center">
   <img src="./docs/preview-android.png" width="300" alt="卡牌工坊 Android 版">

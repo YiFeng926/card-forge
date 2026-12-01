@@ -229,22 +229,56 @@ function wrapByWidth(ctx, text, maxWidth, fontSize) {
   return lines;
 }
 
-function measureDescription(ctx, text, maxWidth, baseFontSize = 30) {
+const PANEL_AREA_HEIGHT = 500;
+const MIN_DESCRIPTION_FONT = 18;
+
+function descriptionTextLimit(data) {
+  const skills = Array.isArray(data?.skills) ? data.skills.slice(0, 2) : [];
+  const ultimate = data?.ultimate || null;
+  const descriptions = [];
+  skills.forEach((skill) => {
+    if (String(skill?.description || '').trim()) descriptions.push('skill');
+  });
+  if (ultimate && String(ultimate.description || '').trim()) descriptions.push('ultimate');
+  if (descriptions.length === 0) return Infinity;
+
+  const gap = (skills.length > 0 && ultimate ? 35 : 0) + (skills.length > 1 ? 35 : 0);
+  const fixed = skills.reduce((sum, skill) => (
+    sum + (String(skill?.description || '').trim() ? 88 : 56)
+  ), 0) + (ultimate ? (String(ultimate.description || '').trim() ? 90 : 64) : 0) + gap;
+  return Math.max(MIN_DESCRIPTION_FONT * 2, (PANEL_AREA_HEIGHT - fixed) / descriptions.length);
+}
+
+function ellipsizeLine(ctx, line, maxWidth) {
+  const characters = Array.from(line);
+  while (characters.length > 0 && ctx.measureText(`${characters.join('')}…`).width > maxWidth) {
+    characters.pop();
+  }
+  return `${characters.join('')}…`;
+}
+
+function measureDescription(ctx, text, maxWidth, baseFontSize = 30, maxTextHeight = Infinity) {
   let fontSize = baseFontSize;
-  let shrinkSteps = 0;
   let lines = wrapByWidth(ctx, text, maxWidth, fontSize);
-  if (lines.length > 3) {
-    fontSize -= 3;
-    shrinkSteps += 1;
+  let lineHeight = fontSize + 8;
+  let textHeight = lines.length > 0 ? (lines.length - 1) * lineHeight + fontSize : 0;
+
+  while (textHeight > maxTextHeight && fontSize > MIN_DESCRIPTION_FONT) {
+    fontSize = Math.max(MIN_DESCRIPTION_FONT, fontSize - 2);
     lines = wrapByWidth(ctx, text, maxWidth, fontSize);
+    lineHeight = fontSize + 8;
+    textHeight = lines.length > 0 ? (lines.length - 1) * lineHeight + fontSize : 0;
   }
-  if (lines.length > 4) {
-    fontSize -= 3;
-    shrinkSteps += 1;
-    lines = wrapByWidth(ctx, text, maxWidth, fontSize);
+
+  if (textHeight > maxTextHeight) {
+    const maxLines = Math.max(1, Math.floor((maxTextHeight - fontSize) / lineHeight) + 1);
+    if (lines.length > maxLines) {
+      lines = lines.slice(0, maxLines);
+      lines[lines.length - 1] = ellipsizeLine(ctx, lines[lines.length - 1], maxWidth);
+      textHeight = (lines.length - 1) * lineHeight + fontSize;
+    }
   }
-  const lineHeight = baseFontSize + 8 - shrinkSteps * 3;
-  const textHeight = lines.length > 0 ? (lines.length - 1) * lineHeight + fontSize : 0;
+
   return { lines, fontSize, lineHeight, textHeight };
 }
 
@@ -349,6 +383,7 @@ export function renderCard(canvas, card, { scale = 1 } = {}) {
 
   const skills = Array.isArray(data.skills) ? data.skills.slice(0, 2) : [];
   const ultimate = data.ultimate || null;
+  const textLimit = descriptionTextLimit(data);
 
   // Skill block heights are measured exactly as the source tool does.
   const skillHeights = [];
@@ -356,7 +391,7 @@ export function renderCard(canvas, card, { scale = 1 } = {}) {
   skills.forEach((skill) => {
     const description = String(skill?.description || '');
     if (description) {
-      const metrics = measureDescription(ctx, description, width - 120, 30);
+      const metrics = measureDescription(ctx, description, width - 120, 30, textLimit);
       skillMetrics.push(metrics);
       skillHeights.push(48 + metrics.textHeight + 40);
     } else {
@@ -370,7 +405,7 @@ export function renderCard(canvas, card, { scale = 1 } = {}) {
   if (ultimate) {
     const description = String(ultimate.description || '');
     if (description) {
-      ultimateMetrics = measureDescription(ctx, description, width - 120, 30);
+      ultimateMetrics = measureDescription(ctx, description, width - 120, 30, textLimit);
       ultimateHeight = 50 + ultimateMetrics.textHeight + 40;
     } else {
       ultimateHeight = 64;
@@ -650,12 +685,13 @@ export async function buildCardSvg(card) {
 
   const skills = Array.isArray(data.skills) ? data.skills.slice(0, 2) : [];
   const ultimate = data.ultimate || null;
+  const textLimit = descriptionTextLimit(data);
   const skillMetrics = [];
   const skillHeights = [];
   skills.forEach((skill) => {
     const description = String(skill?.description || '');
     if (description) {
-      const metrics = measureDescription(ctx, description, width - 120, 30);
+      const metrics = measureDescription(ctx, description, width - 120, 30, textLimit);
       skillMetrics.push(metrics);
       skillHeights.push(48 + metrics.textHeight + 40);
     } else {
@@ -669,7 +705,7 @@ export async function buildCardSvg(card) {
   if (ultimate) {
     const description = String(ultimate.description || '');
     if (description) {
-      ultimateMetrics = measureDescription(ctx, description, width - 120, 30);
+      ultimateMetrics = measureDescription(ctx, description, width - 120, 30, textLimit);
       ultimateHeight = 50 + ultimateMetrics.textHeight + 40;
     } else {
       ultimateHeight = 64;
