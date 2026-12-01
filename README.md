@@ -67,6 +67,10 @@ dist\卡牌工坊-Android.apk
 - 构建说明见 [`android/README.md`](./android/README.md)
 - SHA-256：`B49CBF9D1734271F453E33DDC94F4761E96E1A991E74D1784C117BD057D1A29E`
 
+<p align="center">
+  <img src="./docs/preview-android.png" width="300" alt="卡牌工坊 Android 版">
+</p>
+
 ## 最快开始
 
 ### 方式一：单文件离线版（推荐给只想马上用的人）
