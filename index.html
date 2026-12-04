@@ -348,6 +348,11 @@
                 <p id="activeLibraryMeta">所有库中的卡牌</p>
               </div>
               <div class="library-toolbar-actions">
+                <button class="btn btn-primary btn-sm" type="button" id="exportLibraryBtn" hidden>导出本库 PNG</button>
+                <span class="library-export-progress" id="libraryExportProgress" hidden>
+                  <span class="spinner"></span>
+                  <span id="libraryExportStatus">正在导出…</span>
+                </span>
                 <button class="btn btn-subtle btn-sm" type="button" id="renameLibraryBtn" hidden>重命名</button>
                 <button class="btn btn-subtle btn-sm danger-btn" type="button" id="deleteLibraryBtn" hidden>删除库</button>
               </div>
@@ -507,9 +512,10 @@
           <p>在「角色信息」中选择卡面组别「进攻组」或「防御组」。卡面左上方会显示组名，右上角显示卡牌编号，和参考卡图保持一致。</p>
         </section>
         <section>
-          <h3>卡库分类</h3>
+          <h3>卡库分类与整库导出</h3>
           <p>在「我的卡牌」里点「＋ 新建库」创建多个卡库，例如「崩坏」「三国」「联机卡组」。卡片右上角的文件夹按钮可以把卡牌移动到其他库；编辑页的「所属卡库」也可以直接切换。</p>
-          <p>选中某个库后，可以重命名或删除它。删除库不会删除卡牌，库内卡牌会自动转移到另一个库。</p>
+          <p>选中某个库后，点「导出本库 PNG」，选择文件夹，即可把库内所有卡牌一次性导出为 886×1181 原图 PNG。选「全部卡牌」时可以导出整个卡库。</p>
+          <p>删除库不会删除卡牌，库内卡牌会自动转移到另一个库。</p>
         </section>
         <section>
           <h3>安装到手机和电脑</h3>

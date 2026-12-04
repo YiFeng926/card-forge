@@ -46,6 +46,7 @@ fs.renameSync(electronExe, appExe);
 const appDir = path.join(RELEASE, 'resources', 'app');
 fs.mkdirSync(appDir, { recursive: true });
 fs.copyFileSync(path.join(DESKTOP, 'main.js'), path.join(appDir, 'main.js'));
+fs.copyFileSync(path.join(DESKTOP, 'preload.js'), path.join(appDir, 'preload.js'));
 fs.copyFileSync(path.join(DESKTOP, 'package.json'), path.join(appDir, 'package.json'));
 fs.copyFileSync(path.join(DESKTOP, 'icon.ico'), path.join(appDir, 'icon.ico'));
 

@@ -1,6 +1,6 @@
 /* 卡牌工坊桌面版主进程。本地协议 + 无 Node 渲染进程。 */
 
-const { app, BrowserWindow, Menu, dialog, protocol, session } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, session } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs/promises');
 const fsSync = require('node:fs');
@@ -94,6 +94,40 @@ function setupDownloads() {
   });
 }
 
+function setupBulkExport() {
+  ipcMain.handle('cardforge:choose-export-directory', async () => {
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: '选择导出文件夹',
+      defaultPath: app.getPath('pictures'),
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    return result.canceled ? null : result.filePaths[0];
+  });
+
+  ipcMain.handle('cardforge:write-export-file', async (event, directory, filename, data) => {
+    try {
+      if (!mainWindow || event.sender !== mainWindow.webContents) {
+        throw new Error('未授权的写入请求');
+      }
+      const root = path.resolve(String(directory || ''));
+      const safeName = path.basename(String(filename || 'card.png'))
+        .replace(/[<>:"/\\|?*\x00-\x1f]+/g, '_');
+      if (!safeName.toLowerCase().endsWith('.png')) {
+        throw new Error('只允许导出 PNG 文件');
+      }
+      const target = path.join(root, safeName);
+      if (path.dirname(target) !== root) {
+        throw new Error('非法文件路径');
+      }
+      await fs.mkdir(root, { recursive: true });
+      await fs.writeFile(target, Buffer.from(data));
+      return { ok: true, path: target };
+    } catch (error) {
+      return { ok: false, error: error.message || String(error) };
+    }
+  });
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1280,
@@ -106,6 +140,7 @@ function createWindow() {
     icon: path.join(__dirname, 'icon.ico'),
     autoHideMenuBar: true,
     webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -154,6 +189,7 @@ if (!gotLock) {
     await registerAppProtocol();
     Menu.setApplicationMenu(null);
     setupDownloads();
+    setupBulkExport();
     createWindow();
 
     app.on('activate', () => {

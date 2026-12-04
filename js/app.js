@@ -114,6 +114,7 @@ const state = {
   libraryEditorMode: 'create',
   pendingMoveCardId: null,
   movingCardId: null,
+  libraryExporting: false,
 };
 
 const gesture = {
@@ -1306,6 +1307,119 @@ function activeLibraryCards(cards = state.libraryCards) {
   return cards.filter((card) => card.libraryId === state.activeLibraryId);
 }
 
+function hasBulkExportSupport() {
+  return Boolean(window.cardForgeNative?.chooseExportDirectory)
+    || typeof window.showDirectoryPicker === 'function';
+}
+
+async function chooseBulkExportTarget() {
+  if (window.cardForgeNative?.chooseExportDirectory) {
+    const directory = await window.cardForgeNative.chooseExportDirectory();
+    return directory ? { kind: 'native', directory } : null;
+  }
+  if (typeof window.showDirectoryPicker === 'function') {
+    try {
+      const handle = await window.showDirectoryPicker({ mode: 'readwrite' });
+      return { kind: 'directory', handle };
+    } catch (error) {
+      if (error?.name === 'AbortError') return null;
+      throw error;
+    }
+  }
+  showToast('当前环境不支持选择文件夹，请使用 Windows 桌面版或 Chrome/Edge', 'error', 4200);
+  return null;
+}
+
+function bulkExportFilename(card, used) {
+  const raw = `${card.number || card.id}_${card.name || '未命名角色'}_${card.level || 'SR'}`;
+  const base = sanitizeFilename(raw).replace(/[<>:"/\\|?*]+/g, '_').replace(/\s+/g, ' ').trim().slice(0, 120) || '卡牌';
+  let filename = `${base}.png`;
+  let suffix = 2;
+  while (used.has(filename.toLowerCase())) {
+    filename = `${base}_${suffix}.png`;
+    suffix += 1;
+  }
+  used.add(filename.toLowerCase());
+  return filename;
+}
+
+async function writeBulkExportFile(target, filename, blob) {
+  if (target.kind === 'native') {
+    const result = await window.cardForgeNative.writeExportFile(
+      target.directory,
+      filename,
+      await blob.arrayBuffer(),
+    );
+    if (!result?.ok) throw new Error(result?.error || '写入文件失败');
+    return;
+  }
+  const fileHandle = await target.handle.getFileHandle(filename, { create: true });
+  const writable = await fileHandle.createWritable();
+  await writable.write(blob);
+  await writable.close();
+}
+
+async function exportCurrentLibrary() {
+  if (state.libraryExporting) return;
+  const cards = activeLibraryCards(state.libraryCards);
+  if (!cards.length) return;
+  if (!hasBulkExportSupport()) {
+    showToast('当前环境不支持选择文件夹，请使用 Windows 桌面版或 Chrome/Edge', 'error', 4200);
+    return;
+  }
+
+  let target = null;
+  try {
+    target = await chooseBulkExportTarget();
+  } catch (error) {
+    console.error(error);
+    showToast('无法打开文件夹选择器', 'error');
+    return;
+  }
+  if (!target) return;
+
+  state.libraryExporting = true;
+  const button = $('#exportLibraryBtn');
+  const progress = $('#libraryExportProgress');
+  const status = $('#libraryExportStatus');
+  if (button) button.hidden = true;
+  if (progress) progress.hidden = false;
+
+  const used = new Set();
+  let exported = 0;
+  const errors = [];
+  for (let index = 0; index < cards.length; index += 1) {
+    const source = cards[index];
+    try {
+      if (status) status.textContent = `正在导出 ${index + 1} / ${cards.length}`;
+      const card = await db.getCard(source.id) || source;
+      if (card.portrait) await preloadPortrait(card.portrait).catch(() => null);
+      const canvas = document.createElement('canvas');
+      canvas.width = CARD_W;
+      canvas.height = CARD_H;
+      renderCard(canvas, card, { scale: 1 });
+      const blob = await toBlob(canvas, 'image/png');
+      await writeBulkExportFile(target, bulkExportFilename(card, used), blob);
+      exported += 1;
+    } catch (error) {
+      console.error(error);
+      errors.push(`${source.name || source.id}: ${error.message || error}`);
+    }
+    if (index % 2 === 0) await new Promise((resolve) => requestAnimationFrame(resolve));
+  }
+
+  state.libraryExporting = false;
+  if (progress) progress.hidden = true;
+  if (status) status.textContent = '正在导出…';
+  renderLibraryFilters(state.libraryCards);
+  renderLibrary(state.libraryCards);
+  if (errors.length) {
+    showToast(`已导出 ${exported} 张，${errors.length} 张失败`, 'error', 5000);
+  } else {
+    showToast(`已导出 ${exported} 张原图 PNG`);
+  }
+}
+
 function renderLibraryFilters(cards) {
   const list = $('#libraryFilterList');
   if (!list) return;
@@ -1333,6 +1447,14 @@ function renderLibraryFilters(cards) {
     : `${cards.length} 张卡牌 · 按卡库分类管理`;
   $('#renameLibraryBtn').hidden = !current;
   $('#deleteLibraryBtn').hidden = !current;
+  const exportButton = $('#exportLibraryBtn');
+  if (exportButton) {
+    const visibleCount = activeLibraryCards(cards).length;
+    exportButton.hidden = !visibleCount || !hasBulkExportSupport() || state.libraryExporting;
+    exportButton.textContent = current ? '导出本库 PNG' : '导出全部 PNG';
+  }
+  const progress = $('#libraryExportProgress');
+  if (progress) progress.hidden = !state.libraryExporting;
 }
 
 async function openLibrary() {
@@ -2031,6 +2153,7 @@ function bindEditorEvents() {
   $('#clearLibraryBtn').addEventListener('click', clearLibrary);
 
   $('#newLibraryBtn').addEventListener('click', () => openLibraryEditor('create'));
+  $('#exportLibraryBtn').addEventListener('click', exportCurrentLibrary);
   $('#renameLibraryBtn').addEventListener('click', () => {
     const library = activeLibrary();
     if (library) openLibraryEditor('rename', library);

@@ -1677,6 +1677,9 @@ input[type="range"]::-moz-range-thumb {
 
 .library-toolbar-actions {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
   gap: 6px;
 }
 
@@ -1684,6 +1687,26 @@ input[type="range"]::-moz-range-thumb {
   min-height: 30px;
   padding: 0 10px;
   font-size: 9.5px;
+}
+
+.library-export-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid rgba(94, 234, 212, 0.22);
+  border-radius: 7px;
+  background: rgba(45, 212, 191, 0.06);
+  color: #a7f3e7;
+  font-size: 9.5px;
+  white-space: nowrap;
+}
+
+.library-export-progress .spinner {
+  width: 14px;
+  height: 14px;
+  border-width: 1.5px;
 }
 
 .danger-btn {
