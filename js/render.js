@@ -478,7 +478,8 @@ export function renderCard(canvas, card, { scale = 1 } = {}) {
 
   // Group name at the old ID position; card number moves to the right.
   const groupName = data.group === '防御组' ? '防御组' : '进攻组';
-  drawHeaderText(ctx, groupName, idX + 8, idY - 4, HEADER_GROUP_SIZE, 6);
+  const groupOffsetX = data.level === 'SSR' ? 20 : data.level === 'UR' ? 35 : 8;
+  drawHeaderText(ctx, groupName, idX + groupOffsetX, idY - 8, HEADER_GROUP_SIZE, 6);
   if (data.number) {
     drawHeaderText(ctx, String(data.number), HEADER_NUMBER_X, idY + 4, HEADER_NUMBER_SIZE, 6);
   }
@@ -784,7 +785,8 @@ export async function buildCardSvg(card) {
   if (ultimate) parts.push(svgImage(uniqueIcon, 60, ultimateTop, 177, 64));
 
   const groupName = data.group === '防御组' ? '防御组' : '进攻组';
-  parts.push(`<g transform="translate(${idX + 8} ${idY - 4}) skewX(${HEADER_SKEW})">${svgText(groupName, {
+  const groupOffsetX = data.level === 'SSR' ? 20 : data.level === 'UR' ? 35 : 8;
+  parts.push(`<g transform="translate(${idX + groupOffsetX} ${idY - 8}) skewX(${HEADER_SKEW})">${svgText(groupName, {
     x: 0, y: 0, size: HEADER_GROUP_SIZE, italic: true, anchor: 'middle', stroke: 6,
   })}</g>`);
   if (data.number) {
