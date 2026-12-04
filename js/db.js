@@ -1,8 +1,9 @@
 /* Tiny IndexedDB wrapper. Cards never leave the device. */
 
 const DB_NAME = 'card-forge';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const CARD_STORE = 'cards';
+const LIBRARY_STORE = 'libraries';
 const META_STORE = 'meta';
 
 let dbPromise = null;
@@ -19,6 +20,10 @@ function openDatabase() {
       const db = request.result;
       if (!db.objectStoreNames.contains(CARD_STORE)) {
         const store = db.createObjectStore(CARD_STORE, { keyPath: 'id' });
+        store.createIndex('updatedAt', 'updatedAt');
+      }
+      if (!db.objectStoreNames.contains(LIBRARY_STORE)) {
+        const store = db.createObjectStore(LIBRARY_STORE, { keyPath: 'id' });
         store.createIndex('updatedAt', 'updatedAt');
       }
       if (!db.objectStoreNames.contains(META_STORE)) {
@@ -72,6 +77,24 @@ export async function deleteCard(id) {
 
 export async function countCards() {
   return runTransaction(CARD_STORE, 'readonly', (store) => requestResult(store.count()));
+}
+
+export async function saveLibrary(library) {
+  await runTransaction(LIBRARY_STORE, 'readwrite', (store) => store.put(library));
+  return library;
+}
+
+export async function getLibrary(id) {
+  return runTransaction(LIBRARY_STORE, 'readonly', (store) => requestResult(store.get(id)));
+}
+
+export async function getAllLibraries() {
+  const libraries = await runTransaction(LIBRARY_STORE, 'readonly', (store) => requestResult(store.getAll()));
+  return (libraries || []).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+}
+
+export async function deleteLibrary(id) {
+  await runTransaction(LIBRARY_STORE, 'readwrite', (store) => store.delete(id));
 }
 
 export async function setMeta(key, value) {

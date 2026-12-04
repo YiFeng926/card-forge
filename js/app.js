@@ -37,6 +37,7 @@ const PREVIEW_SCALE = 1;
 const SKILL_LIMIT = 2;
 const DESCRIPTION_WARN_LENGTH = 86;
 const DESCRIPTION_LIMIT = 240;
+const LIBRARY_NAME_LIMIT = 24;
 
 const EXPORT_FORMATS = {
   png: {
@@ -105,6 +106,13 @@ const state = {
   modalFocusStack: [],
   confirmCallback: null,
   installPrompt: null,
+  libraries: [],
+  libraryCards: [],
+  activeLibraryId: 'all',
+  editingLibraryId: null,
+  libraryEditorMode: 'create',
+  pendingMoveCardId: null,
+  movingCardId: null,
 };
 
 const gesture = {
@@ -147,6 +155,7 @@ function normalizeCard(raw = {}) {
     atk: clamp(Number.isFinite(Number(raw.atk)) ? Number(raw.atk) : 0, 0, 9),
     skills: Array.isArray(raw.skills) ? raw.skills.slice(0, SKILL_LIMIT).map(normalizeSkill) : [],
     ultimate: raw.ultimate ? normalizeSkill(raw.ultimate) : null,
+    libraryId: raw.libraryId ? String(raw.libraryId) : null,
     portrait: typeof raw.portrait === 'string' && raw.portrait ? raw.portrait : null,
     portraitPosition: {
       x: clamp(Number.isFinite(Number(position.x)) ? Number(position.x) : 50, 0, 100),
@@ -160,7 +169,7 @@ function normalizeCard(raw = {}) {
   };
 }
 
-function createBlankCard() {
+function createBlankCard(libraryId = null) {
   return normalizeCard({
     id: uid(),
     name: '',
@@ -171,6 +180,7 @@ function createBlankCard() {
     atk: 0,
     skills: [],
     ultimate: null,
+    libraryId: libraryId || defaultLibraryId(),
     portrait: null,
     portraitPosition: { x: 50, y: 50 },
     portraitScale: 0.5,
@@ -179,6 +189,74 @@ function createBlankCard() {
 
 function cloneCard(card) {
   return normalizeCard(JSON.parse(JSON.stringify(card)));
+}
+
+function libraryById(id) {
+  return state.libraries.find((library) => library.id === id) || null;
+}
+
+function defaultLibrary() {
+  return state.libraries[0] || null;
+}
+
+function defaultLibraryId() {
+  return defaultLibrary()?.id || null;
+}
+
+function activeLibrary() {
+  return libraryById(state.activeLibraryId);
+}
+
+function newCardLibraryId() {
+  return activeLibrary()?.id || defaultLibraryId();
+}
+
+function ensureCardLibrary(card) {
+  if (!card || !state.libraries.length) return false;
+  if (card.libraryId && libraryById(card.libraryId)) return false;
+  card.libraryId = defaultLibraryId();
+  return true;
+}
+
+async function initializeLibraries() {
+  let libraries = await db.getAllLibraries();
+  let cards = await db.getAllCards();
+
+  if (!libraries.length) {
+    const allImported = cards.length > 0
+      && cards.every((card) => String(card.id).startsWith('bengkai-'));
+    const now = Date.now();
+    const library = {
+      id: uid(),
+      name: allImported ? '崩坏' : '默认库',
+      createdAt: now,
+      updatedAt: now,
+    };
+    await db.saveLibrary(library);
+    libraries = [library];
+  }
+
+  const fallback = libraries[0];
+  for (const card of cards) {
+    let changed = false;
+    if (!card.libraryId || !libraries.some((library) => library.id === card.libraryId)) {
+      card.libraryId = fallback.id;
+      changed = true;
+    }
+    if (changed) await db.saveCard(card);
+  }
+
+  state.libraries = libraries;
+  let storedActive = null;
+  try {
+    storedActive = await db.getMeta('activeLibraryId');
+  } catch (error) {
+    console.error(error);
+  }
+  state.activeLibraryId = storedActive === 'all'
+    || libraries.some((library) => library.id === storedActive)
+    ? storedActive
+    : 'all';
 }
 
 function meaningfulSkill(skill) {
@@ -320,12 +398,24 @@ function syncForm() {
   updateNameCount();
   updateLevelButtons();
   updateCategoryChips();
+  syncLibrarySelect();
   syncPortraitUI();
   renderSkillsEditor();
   renderUltimateEditor();
   updateSaveUI();
   ensurePortraitLoaded();
   queueRender();
+}
+
+function syncLibrarySelect() {
+  const select = $('#fieldLibrary');
+  if (!select || !state.card) return;
+  ensureCardLibrary(state.card);
+  select.innerHTML = state.libraries.map((library) => (
+    `<option value="${library.id}">${escapeHTML(library.name)}</option>`
+  )).join('');
+  select.disabled = state.libraries.length === 0;
+  select.value = state.card.libraryId || defaultLibraryId() || '';
 }
 
 function syncAll() {
@@ -772,6 +862,7 @@ function installCanvasGestures() {
 
 async function saveNow({ quiet = false } = {}) {
   if (!state.card) return;
+  ensureCardLibrary(state.card);
   if (!state.storageAvailable) {
     if (!quiet) showToast('当前浏览器不支持本地存储，卡牌不会被保存', 'error');
     return;
@@ -827,7 +918,7 @@ async function initializeCard() {
       card = await loadCardById(currentId);
       loadedFromStorage = Boolean(card);
     }
-    if (!card) card = createBlankCard();
+    if (!card) card = createBlankCard(newCardLibraryId());
   } catch (error) {
     console.error(error);
     state.storageAvailable = false;
@@ -1156,6 +1247,10 @@ function libraryTileHTML(card) {
   const name = card.name || '未命名角色';
   const thumb = card.thumb || '';
   const current = state.card?.id === card.id;
+  const library = libraryById(card.libraryId);
+  const libraryPrefix = state.activeLibraryId === 'all' && library
+    ? `${escapeHTML(library.name)} · `
+    : '';
   return `
     <article class="library-tile${current ? ' is-current' : ''}" data-library-id="${card.id}">
       <div class="library-thumb">
@@ -1163,6 +1258,9 @@ function libraryTileHTML(card) {
         <span class="library-level">${escapeHTML(card.level)}</span>
         <button class="library-open" type="button" data-open-card="${card.id}" aria-label="打开 ${escapeHTML(name)}"></button>
         <div class="library-actions">
+          <button class="mini-icon-btn" type="button" data-move-card="${card.id}" aria-label="移动 ${escapeHTML(name)}到其他卡库" title="移动到其他卡库">
+            <svg viewBox="0 0 24 24"><path d="M3.5 7.5h6l1.4 2h9.6v8.2a1.8 1.8 0 0 1-1.8 1.8H5.3a1.8 1.8 0 0 1-1.8-1.8Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M3.5 9.5V6.2a1.7 1.7 0 0 1 1.7-1.7h3.4l1.5 2h7.2a1.7 1.7 0 0 1 1.7 1.7v1.3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          </button>
           <button class="mini-icon-btn" type="button" data-duplicate-card="${card.id}" aria-label="复制 ${escapeHTML(name)}" title="复制">
             <svg viewBox="0 0 24 24"><rect x="8" y="8" width="11" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h2" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
           </button>
@@ -1173,10 +1271,44 @@ function libraryTileHTML(card) {
       </div>
       <div class="library-meta">
         <p class="library-name">${escapeHTML(name)}</p>
-        <p class="library-sub">${escapeHTML(card.category || '未分类')} · ${formatRelativeTime(card.updatedAt)}</p>
+        <p class="library-sub">${libraryPrefix}${escapeHTML(card.category || '未分类')} · ${formatRelativeTime(card.updatedAt)}</p>
       </div>
     </article>
   `;
+}
+
+function activeLibraryCards(cards = state.libraryCards) {
+  if (state.activeLibraryId === 'all') return cards;
+  return cards.filter((card) => card.libraryId === state.activeLibraryId);
+}
+
+function renderLibraryFilters(cards) {
+  const list = $('#libraryFilterList');
+  if (!list) return;
+  const items = [{
+    id: 'all',
+    name: '全部卡牌',
+    count: cards.length,
+  }].concat(state.libraries.map((library) => ({
+    id: library.id,
+    name: library.name,
+    count: cards.filter((card) => card.libraryId === library.id).length,
+  })));
+  list.innerHTML = items.map((item) => `
+    <button class="library-filter-item${state.activeLibraryId === item.id ? ' is-active' : ''}" type="button" data-library-filter="${item.id}">
+      <span class="library-filter-name">${escapeHTML(item.name)}</span>
+      <span class="library-filter-count">${item.count}</span>
+    </button>
+  `).join('');
+
+  const current = activeLibrary();
+  const title = current ? current.name : '全部卡牌';
+  $('#activeLibraryTitle').textContent = title;
+  $('#activeLibraryMeta').textContent = current
+    ? `${activeLibraryCards(cards).length} 张卡牌 · 属于本机卡库`
+    : `${cards.length} 张卡牌 · 按卡库分类管理`;
+  $('#renameLibraryBtn').hidden = !current;
+  $('#deleteLibraryBtn').hidden = !current;
 }
 
 async function openLibrary() {
@@ -1190,6 +1322,7 @@ async function openLibrary() {
 
   let cards = [];
   try {
+    if (!state.libraries.length) await initializeLibraries();
     cards = await db.getAllCards();
   } catch (error) {
     console.error(error);
@@ -1198,8 +1331,12 @@ async function openLibrary() {
     showToast('本机卡库读取失败', 'error');
     return;
   }
+  if (state.activeLibraryId !== 'all' && !activeLibrary()) {
+    state.activeLibraryId = 'all';
+  }
   state.libraryCards = cards;
   updateLibraryCount(cards.length);
+  renderLibraryFilters(cards);
   renderLibrary(cards);
   updateStorageFooter();
 }
@@ -1207,24 +1344,33 @@ async function openLibrary() {
 function renderLibrary(cards) {
   const grid = $('#libraryGrid');
   const empty = $('#libraryEmpty');
-  if (!cards.length) {
+  const visible = activeLibraryCards(cards);
+  const current = activeLibrary();
+
+  renderLibraryFilters(cards);
+  if (!visible.length) {
     grid.innerHTML = '';
     empty.hidden = false;
     $('#clearLibraryBtn').hidden = true;
+    $('#libraryEmptyTitle').textContent = current ? '这个卡库还是空的' : '卡库还是空的';
+    $('#libraryEmptyText').textContent = current
+      ? '在当前卡库新建一张卡牌，或把其他库的卡牌移动过来。'
+      : '新建一张卡牌，开始你的第一份角色档案。';
     $('#libraryFootNote').textContent = '所有卡牌仅保存在本机';
     return;
   }
   empty.hidden = true;
-  grid.innerHTML = cards.map(libraryTileHTML).join('') + `
+  grid.innerHTML = visible.map(libraryTileHTML).join('') + `
     <button class="library-new-tile" type="button" data-new-card>
       <span class="library-new-plus" aria-hidden="true">+</span>
       <strong>新建卡牌</strong>
-      <small>从空白模板开始</small>
+      <small>${current ? `归属「${escapeHTML(current.name)}」` : '从空白模板开始'}</small>
     </button>
   `;
   $('#clearLibraryBtn').hidden = false;
+  $('#clearLibraryBtn').textContent = current ? '清空当前库' : '清空卡库';
 
-  const pending = cards.filter((card) => !card.thumb || card.thumbUpdatedAt < card.updatedAt);
+  const pending = visible.filter((card) => !card.thumb || card.thumbUpdatedAt < card.updatedAt);
   if (!pending.length) return;
 
   let cursor = 0;
@@ -1269,6 +1415,176 @@ async function updateStorageFooter() {
   }
 }
 
+async function refreshLibraryView() {
+  const cards = await db.getAllCards();
+  state.libraryCards = cards;
+  updateLibraryCount(cards.length);
+  if (!$('#libraryModal').hidden) {
+    renderLibraryFilters(cards);
+    renderLibrary(cards);
+  }
+}
+
+function openLibraryEditor(mode, library = null) {
+  state.libraryEditorMode = mode;
+  state.editingLibraryId = library?.id || null;
+  $('#libraryEditorTitle').textContent = mode === 'rename' ? '重命名卡库' : '新建卡库';
+  $('#librarySaveBtn').textContent = mode === 'rename' ? '保存名称' : '创建卡库';
+  const input = $('#libraryNameInput');
+  input.value = library?.name || '';
+  $('#libraryNameCount').textContent = `${Array.from(input.value).length}/${LIBRARY_NAME_LIMIT}`;
+  showModal('libraryEditorModal', mode === 'rename' ? $('#renameLibraryBtn') : $('#newLibraryBtn'));
+  setTimeout(() => {
+    input.focus();
+    input.select();
+  }, 40);
+}
+
+async function saveLibraryEditor() {
+  const input = $('#libraryNameInput');
+  const name = input.value.trim();
+  if (!name) {
+    showToast('请输入卡库名称', 'error');
+    input.focus();
+    return;
+  }
+  if (Array.from(name).length > LIBRARY_NAME_LIMIT) {
+    showToast(`卡库名称最多 ${LIBRARY_NAME_LIMIT} 个字`, 'error');
+    return;
+  }
+  const duplicate = state.libraries.some((library) => (
+    library.id !== state.editingLibraryId
+    && library.name.trim().toLowerCase() === name.toLowerCase()
+  ));
+  if (duplicate) {
+    showToast('已经有同名卡库了', 'error');
+    input.focus();
+    return;
+  }
+
+  if (state.libraryEditorMode === 'rename') {
+    const library = libraryById(state.editingLibraryId);
+    if (!library) return;
+    library.name = name;
+    library.updatedAt = Date.now();
+    await db.saveLibrary(library);
+    closeModal('libraryEditorModal');
+    await refreshLibraryView();
+    syncLibrarySelect();
+    showToast('卡库名称已更新');
+    return;
+  }
+
+  const library = {
+    id: uid(),
+    name,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+  };
+  await db.saveLibrary(library);
+  state.libraries.push(library);
+  state.activeLibraryId = library.id;
+  await db.setMeta('activeLibraryId', library.id);
+  closeModal('libraryEditorModal');
+  await refreshLibraryView();
+  syncLibrarySelect();
+  if (state.movingCardId) {
+    const cardId = state.movingCardId;
+    await moveCardToLibrary(cardId, library.id);
+  }
+  showToast(`已新建卡库「${name}」`);
+}
+
+function deleteActiveLibrary() {
+  const library = activeLibrary();
+  if (!library) return;
+  if (state.libraries.length <= 1) {
+    showToast('至少保留一个卡库', 'error');
+    return;
+  }
+  const target = state.libraries.find((item) => item.id !== library.id);
+  const count = state.libraryCards.filter((card) => card.libraryId === library.id).length;
+  askConfirm({
+    title: `删除卡库「${library.name}」？`,
+    message: count
+      ? `库内 ${count} 张卡牌会移动到「${target.name}」，卡牌本身不会被删除。`
+      : '这个卡库是空的，删除后不会影响其他卡牌。',
+    confirmLabel: '删除卡库',
+    onConfirm: async () => {
+      try {
+        for (const card of state.libraryCards) {
+          if (card.libraryId === library.id) {
+            card.libraryId = target.id;
+            card.updatedAt = Date.now();
+            await db.saveCard(card);
+          }
+        }
+        await db.deleteLibrary(library.id);
+        state.libraries = state.libraries.filter((item) => item.id !== library.id);
+        state.activeLibraryId = target.id;
+        await db.setMeta('activeLibraryId', target.id);
+        if (state.card?.libraryId === library.id) {
+          state.card.libraryId = target.id;
+          await saveNow({ quiet: true });
+        }
+        closeModal('confirmModal');
+        await refreshLibraryView();
+        syncLibrarySelect();
+        showToast(`已删除「${library.name}」，卡牌已移动到「${target.name}」`);
+      } catch (error) {
+        console.error(error);
+        showToast('删除卡库失败，请稍后重试', 'error');
+      }
+    },
+  });
+}
+
+function openMoveCard(cardId) {
+  const card = state.libraryCards.find((item) => item.id === cardId);
+  if (!card) return;
+  state.movingCardId = cardId;
+  $('#moveCardName').textContent = card.name || '未命名角色';
+  const list = $('#moveCardLibraryList');
+  list.innerHTML = state.libraries.map((library) => {
+    const count = state.libraryCards.filter((item) => item.libraryId === library.id).length;
+    const current = library.id === card.libraryId;
+    return `
+      <button class="library-choice${current ? ' is-current' : ''}" type="button" data-move-target="${library.id}"${current ? ' disabled' : ''}>
+        <span>${escapeHTML(library.name)}</span>
+        <small>${current ? '当前卡库' : `${count} 张`}</small>
+      </button>
+    `;
+  }).join('');
+  showModal('moveCardModal', document.activeElement);
+}
+
+async function moveCardToLibrary(cardId, libraryId, { closeEditor = true } = {}) {
+  const target = libraryById(libraryId);
+  if (!target) return;
+  try {
+    if (state.card?.id === cardId) {
+      state.card.libraryId = libraryId;
+      await saveNow({ quiet: true });
+    } else {
+      const stored = await db.getCard(cardId);
+      if (!stored) return;
+      stored.libraryId = libraryId;
+      stored.updatedAt = Date.now();
+      await db.saveCard(stored);
+    }
+    const item = state.libraryCards.find((card) => card.id === cardId);
+    if (item) item.libraryId = libraryId;
+    state.movingCardId = null;
+    if (closeEditor) closeModal('moveCardModal');
+    syncLibrarySelect();
+    await refreshLibraryView();
+    showToast(`已移动到「${target.name}」`);
+  } catch (error) {
+    console.error(error);
+    showToast('移动卡牌失败，请稍后重试', 'error');
+  }
+}
+
 async function loadCardAndEdit(id) {
   await saveNow({ quiet: true });
   const card = await loadCardById(id);
@@ -1295,7 +1611,7 @@ async function loadCardAndEdit(id) {
 
 async function newBlankCard() {
   await saveNow({ quiet: true });
-  const card = createBlankCard();
+  const card = createBlankCard(newCardLibraryId());
   state.card = card;
   state.preloadedPortrait = null;
   state.portraitLoading = null;
@@ -1359,7 +1675,7 @@ function deleteCardById(id) {
             state.lastSavedAt = next.updatedAt;
             await db.setMeta('currentId', next.id);
           } else {
-            const blank = createBlankCard();
+            const blank = createBlankCard(defaultLibraryId());
             await db.saveCard(blank);
             await db.setMeta('currentId', blank.id);
             state.card = blank;
@@ -1384,34 +1700,56 @@ function deleteCardById(id) {
 }
 
 function clearLibrary() {
+  const library = activeLibrary();
+  const targets = activeLibraryCards(state.libraryCards);
+  if (!targets.length) return;
   askConfirm({
-    title: '清空整个卡库？',
-    message: '所有卡牌和立绘都会从当前浏览器中永久删除。此操作无法撤销，请确认已完成导出。',
-    confirmLabel: '全部删除',
+    title: library ? `清空卡库「${library.name}」？` : '清空卡库？',
+    message: library
+      ? `「${library.name}」中的 ${targets.length} 张卡牌和立绘会永久删除，其他卡库不受影响。此操作无法撤销。`
+      : `所有卡库中的 ${targets.length} 张卡牌和立绘都会永久删除，卡库分类本身会保留。此操作无法撤销。`,
+    confirmLabel: '永久删除',
     onConfirm: async () => {
       try {
-        const cards = await db.getAllCards();
-        await Promise.all(cards.map((card) => db.deleteCard(card.id)));
-        const blank = createBlankCard();
-        state.card = blank;
-        state.preloadedPortrait = null;
-        state.portraitLoading = null;
-        await db.saveCard(blank);
-        await db.setMeta('currentId', blank.id);
-        state.lastSavedAt = blank.updatedAt;
-        const remaining = await db.getAllCards();
+        const targetIds = new Set(targets.map((card) => card.id));
+        for (const card of targets) await db.deleteCard(card.id);
+        let remaining = await db.getAllCards();
+        if (targetIds.has(state.card?.id)) {
+          if (remaining.length) {
+            const next = remaining[0];
+            state.card = normalizeCard(next);
+            state.lastSavedAt = next.updatedAt;
+            await db.setMeta('currentId', next.id);
+          } else {
+            const blank = createBlankCard(library?.id || defaultLibraryId());
+            await db.saveCard(blank);
+            await db.setMeta('currentId', blank.id);
+            state.card = blank;
+            state.lastSavedAt = blank.updatedAt;
+            remaining = [blank];
+          }
+          state.preloadedPortrait = null;
+          state.portraitLoading = null;
+        }
         state.libraryCards = remaining;
         updateLibraryCount(remaining.length);
-        renderLibrary(remaining);
         closeModal('confirmModal');
         syncAll();
-        showToast('卡库已清空，已新建空白卡牌');
+        renderFiltersAndLibrary(remaining);
+        showToast(library ? '当前卡库已清空' : '卡库已清空');
       } catch (error) {
         console.error(error);
         showToast('清空失败，请稍后重试', 'error');
       }
     },
   });
+}
+
+function renderFiltersAndLibrary(cards) {
+  if (!$('#libraryModal').hidden) {
+    renderLibraryFilters(cards);
+    renderLibrary(cards);
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -1438,6 +1776,7 @@ function closeModal(id) {
   }
   modal.hidden = true;
   state.modalStack = state.modalStack.filter((item) => item !== id);
+  if (id === 'moveCardModal') state.movingCardId = null;
   const restore = state.modalFocusStack.pop();
   if (!state.modalStack.length) {
     document.body.classList.remove('modal-open');
@@ -1567,6 +1906,11 @@ function bindEditorEvents() {
       handleUltimateInput(event.target);
     } else if (event.target.id === 'fieldHp' || event.target.id === 'fieldAtk') {
       normalizeStatInput(event.target, event.target.id === 'fieldHp' ? 'hp' : 'atk');
+    } else if (event.target.id === 'fieldLibrary') {
+      state.card.libraryId = event.target.value;
+      markChanged();
+      const library = libraryById(state.card.libraryId);
+      if (library) showToast(`卡牌已归入「${library.name}」`);
     }
   });
 
@@ -1655,6 +1999,35 @@ function bindEditorEvents() {
   $('#emptyNewCardBtn').addEventListener('click', newBlankCard);
   $('#clearLibraryBtn').addEventListener('click', clearLibrary);
 
+  $('#newLibraryBtn').addEventListener('click', () => openLibraryEditor('create'));
+  $('#renameLibraryBtn').addEventListener('click', () => {
+    const library = activeLibrary();
+    if (library) openLibraryEditor('rename', library);
+  });
+  $('#deleteLibraryBtn').addEventListener('click', deleteActiveLibrary);
+  $('#libraryFilterList').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-library-filter]');
+    if (!button) return;
+    const id = button.dataset.libraryFilter;
+    if (id !== 'all' && !libraryById(id)) return;
+    state.activeLibraryId = id;
+    db.setMeta('activeLibraryId', id).catch(() => {});
+    renderLibrary(state.libraryCards);
+  });
+  $('#libraryNameInput').addEventListener('input', (event) => {
+    const value = Array.from(event.target.value).slice(0, LIBRARY_NAME_LIMIT).join('');
+    if (event.target.value !== value) event.target.value = value;
+    $('#libraryNameCount').textContent = `${Array.from(value).length}/${LIBRARY_NAME_LIMIT}`;
+  });
+  $('#librarySaveBtn').addEventListener('click', saveLibraryEditor);
+  $('#libraryCancelBtn').addEventListener('click', () => closeModal('libraryEditorModal'));
+  $('#moveCardLibraryList').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-move-target]');
+    if (!button || !state.movingCardId) return;
+    moveCardToLibrary(state.movingCardId, button.dataset.moveTarget);
+  });
+  $('#moveCardNewLibraryBtn').addEventListener('click', () => openLibraryEditor('create'));
+
   $('#libraryGrid').addEventListener('click', (event) => {
     if (event.target.closest('[data-new-card]')) {
       newBlankCard();
@@ -1663,6 +2036,11 @@ function bindEditorEvents() {
     const openButton = event.target.closest('[data-open-card]');
     if (openButton) {
       loadCardAndEdit(openButton.dataset.openCard);
+      return;
+    }
+    const moveButton = event.target.closest('[data-move-card]');
+    if (moveButton) {
+      openMoveCard(moveButton.dataset.moveCard);
       return;
     }
     const duplicateButton = event.target.closest('[data-duplicate-card]');
@@ -1832,6 +2210,14 @@ async function init() {
   } catch (error) {
     console.error(error);
     showToast('模板素材加载失败，请刷新页面或检查资源文件', 'error', 5000);
+  }
+
+  try {
+    await initializeLibraries();
+  } catch (error) {
+    console.error(error);
+    state.libraries = [];
+    showToast('卡库分类读取失败，卡牌仍可正常编辑', 'error', 4200);
   }
 
   await initializeCard();

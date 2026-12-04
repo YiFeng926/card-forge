@@ -198,6 +198,10 @@
             </div>
 
             <div class="field-grid">
+              <label class="field field-wide" for="fieldLibrary">
+                <span class="field-label">所属卡库<small>用于分类管理</small></span>
+                <select id="fieldLibrary"></select>
+              </label>
               <label class="field field-wide" for="fieldName">
                 <span class="field-label">人物姓名 <em>必填</em><small id="nameCount">0/16</small></span>
                 <input type="text" id="fieldName" maxlength="16" placeholder="例如：夜见 岚" spellcheck="false">
@@ -322,18 +326,87 @@
         </div>
       </header>
       <div class="library-body">
-        <div class="library-grid" id="libraryGrid"></div>
-        <div class="library-empty" id="libraryEmpty" hidden>
-          <span class="empty-orb">◇</span>
-          <strong>卡库还是空的</strong>
-          <p>新建一张卡牌，开始你的第一份角色档案。</p>
-          <button class="btn btn-primary" type="button" id="emptyNewCardBtn">新建卡牌</button>
+        <div class="library-shell">
+          <aside class="library-rail" aria-label="卡库分类">
+            <div class="library-rail-head">
+              <span>卡库</span>
+              <button class="rail-add-btn" type="button" id="newLibraryBtn">＋ 新建库</button>
+            </div>
+            <div class="library-filter-list" id="libraryFilterList"></div>
+          </aside>
+          <div class="library-main">
+            <div class="library-toolbar">
+              <div>
+                <strong id="activeLibraryTitle">全部卡牌</strong>
+                <p id="activeLibraryMeta">所有库中的卡牌</p>
+              </div>
+              <div class="library-toolbar-actions">
+                <button class="btn btn-subtle btn-sm" type="button" id="renameLibraryBtn" hidden>重命名</button>
+                <button class="btn btn-subtle btn-sm danger-btn" type="button" id="deleteLibraryBtn" hidden>删除库</button>
+              </div>
+            </div>
+            <div class="library-grid" id="libraryGrid"></div>
+            <div class="library-empty" id="libraryEmpty" hidden>
+              <span class="empty-orb">◇</span>
+              <strong id="libraryEmptyTitle">卡库还是空的</strong>
+              <p id="libraryEmptyText">新建一张卡牌，开始你的第一份角色档案。</p>
+              <button class="btn btn-primary" type="button" id="emptyNewCardBtn">新建卡牌</button>
+            </div>
+          </div>
         </div>
       </div>
       <footer class="library-footer">
         <span id="libraryFootNote">所有卡牌仅保存在本机</span>
         <button class="text-btn danger-text" type="button" id="clearLibraryBtn" hidden>清空卡库</button>
       </footer>
+    </div>
+  </div>
+
+  <!-- Library name -->
+  <div class="modal" id="libraryEditorModal" hidden>
+    <div class="modal-backdrop" data-close="libraryEditorModal"></div>
+    <div class="modal-card small-modal" role="dialog" aria-modal="true" aria-labelledby="libraryEditorTitle">
+      <header class="modal-head">
+        <div>
+          <span class="eyebrow">LIBRARY</span>
+          <h2 id="libraryEditorTitle">新建卡库</h2>
+        </div>
+        <button class="icon-btn" type="button" data-close="libraryEditorModal" aria-label="关闭">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
+        </button>
+      </header>
+      <div class="library-editor-body">
+        <label class="field" for="libraryNameInput">
+          <span class="field-label">卡库名称<small id="libraryNameCount">0/24</small></span>
+          <input type="text" id="libraryNameInput" maxlength="24" placeholder="例如：崩坏、三国、联机卡组" spellcheck="false" autocomplete="off">
+        </label>
+        <p class="field-hint">卡牌会保存在所属卡库中，方便以后按作品、战役或卡组分类。</p>
+        <div class="library-editor-actions">
+          <button class="btn btn-outline" type="button" id="libraryCancelBtn">取消</button>
+          <button class="btn btn-primary" type="button" id="librarySaveBtn">保存卡库</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Move card -->
+  <div class="modal" id="moveCardModal" hidden>
+    <div class="modal-backdrop" data-close="moveCardModal"></div>
+    <div class="modal-card small-modal" role="dialog" aria-modal="true" aria-labelledby="moveCardTitle">
+      <header class="modal-head">
+        <div>
+          <span class="eyebrow">MOVE CARD</span>
+          <h2 id="moveCardTitle">移动到其他卡库</h2>
+        </div>
+        <button class="icon-btn" type="button" data-close="moveCardModal" aria-label="关闭">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
+        </button>
+      </header>
+      <div class="library-editor-body">
+        <p class="move-card-name" id="moveCardName"></p>
+        <div class="library-choice-list" id="moveCardLibraryList"></div>
+        <button class="btn btn-outline btn-block" type="button" id="moveCardNewLibraryBtn">＋ 新建卡库并移动</button>
+      </div>
     </div>
   </div>
 
@@ -421,6 +494,11 @@
             <li><span>2</span><p><strong>上传透明底立绘：</strong>在卡面上拖动图片调整位置，滚轮或双指缩放。默认 50% 宽度叠加，透明背景 PNG 效果最佳。</p></li>
             <li><span>3</span><p><strong>导出多种格式：</strong>支持 PNG / JPEG / WebP / SVG。原图 886×1181 适合打印与收藏，缩略图 443×591 适合桌游模拟器与社交平台；SVG 的文字是矢量，底图与徽记内嵌为位图。</p></li>
           </ol>
+        </section>
+        <section>
+          <h3>卡库分类</h3>
+          <p>在「我的卡牌」里点「＋ 新建库」创建多个卡库，例如「崩坏」「三国」「联机卡组」。卡片右上角的文件夹按钮可以把卡牌移动到其他库；编辑页的「所属卡库」也可以直接切换。</p>
+          <p>选中某个库后，可以重命名或删除它。删除库不会删除卡牌，库内卡牌会自动转移到另一个库。</p>
         </section>
         <section>
           <h3>安装到手机和电脑</h3>
