@@ -38,6 +38,7 @@ const SKILL_LIMIT = 2;
 const DESCRIPTION_WARN_LENGTH = 86;
 const DESCRIPTION_LIMIT = 240;
 const LIBRARY_NAME_LIMIT = 24;
+const CARD_RENDER_VERSION = 2;
 
 const EXPORT_FORMATS = {
   png: {
@@ -132,6 +133,12 @@ let hintTimer = null;
 /* Data helpers                                                        */
 /* ------------------------------------------------------------------ */
 
+function inferCardGroup(raw = {}) {
+  if (raw.group === '进攻组' || raw.group === '防御组') return raw.group;
+  if (raw.sourceGroup === '进攻组' || raw.sourceGroup === '防御组') return raw.sourceGroup;
+  return String(raw.id || '').startsWith('bengkai-SH-') ? '防御组' : '进攻组';
+}
+
 function normalizeSkill(raw = {}) {
   return {
     id: raw.id || uid(),
@@ -150,6 +157,7 @@ function normalizeCard(raw = {}) {
     name: String(raw.name || '').slice(0, 16),
     number: String(raw.number || '').slice(0, 14),
     level,
+    group: inferCardGroup(raw),
     category: String(raw.category || '').slice(0, 4),
     hp: clamp(Number.isFinite(Number(raw.hp)) ? Number(raw.hp) : 0, 0, 9),
     atk: clamp(Number.isFinite(Number(raw.atk)) ? Number(raw.atk) : 0, 0, 9),
@@ -175,6 +183,7 @@ function createBlankCard(libraryId = null) {
     name: '',
     number: '',
     level: 'SR',
+    group: '进攻组',
     category: '',
     hp: 0,
     atk: 0,
@@ -243,7 +252,21 @@ async function initializeLibraries() {
       card.libraryId = fallback.id;
       changed = true;
     }
+    if (card.group !== '进攻组' && card.group !== '防御组') {
+      card.group = inferCardGroup(card);
+      changed = true;
+    }
     if (changed) await db.saveCard(card);
+  }
+
+  // Repaint stored thumbnails when the card template changes.
+  const renderVersion = Number(await db.getMeta('cardRenderVersion')) || 0;
+  if (renderVersion !== CARD_RENDER_VERSION) {
+    for (const card of cards) {
+      card.thumbUpdatedAt = 0;
+      await db.saveCard(card);
+    }
+    await db.setMeta('cardRenderVersion', CARD_RENDER_VERSION);
   }
 
   state.libraries = libraries;
@@ -392,6 +415,7 @@ function syncForm() {
   if (!card) return;
   setInputValue($('#fieldName'), card.name);
   setInputValue($('#fieldNumber'), card.number);
+  setInputValue($('#fieldGroup'), card.group);
   setInputValue($('#fieldCategory'), card.category);
   setInputValue($('#fieldHp'), card.hp);
   setInputValue($('#fieldAtk'), card.atk);
@@ -1883,6 +1907,10 @@ function bindEditorEvents() {
         updateNameCount();
         markChanged();
         break;
+      case 'fieldGroup':
+        state.card.group = target.value === '防御组' ? '防御组' : '进攻组';
+        markChanged();
+        break;
       case 'fieldCategory':
         state.card.category = Array.from(target.value).slice(0, 4).join('');
         updateCategoryChips();
@@ -1911,6 +1939,9 @@ function bindEditorEvents() {
       markChanged();
       const library = libraryById(state.card.libraryId);
       if (library) showToast(`卡牌已归入「${library.name}」`);
+    } else if (event.target.id === 'fieldGroup') {
+      state.card.group = event.target.value === '防御组' ? '防御组' : '进攻组';
+      markChanged();
     }
   });
 

@@ -9,6 +9,10 @@ import { clamp } from './utils.js';
 
 const CARD_WIDTH = 886;
 const CARD_HEIGHT = 1181;
+const HEADER_GROUP_SIZE = 46;
+const HEADER_NUMBER_SIZE = 44;
+const HEADER_NUMBER_X = 735;
+const HEADER_SKEW = -9;
 
 export const CARD_SIZE = { width: CARD_WIDTH, height: CARD_HEIGHT };
 
@@ -290,6 +294,14 @@ function drawCentred(ctx, text, x, y, font, lineWidth) {
   strokeText(ctx, text, x, y, lineWidth);
 }
 
+function drawHeaderText(ctx, text, x, y, size, lineWidth, skew = HEADER_SKEW) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.transform(1, 0, Math.tan((skew * Math.PI) / 180), 1, 0, 0);
+  drawCentred(ctx, text, 0, 0, `italic ${size}px ${FONT}`, lineWidth);
+  ctx.restore();
+}
+
 function drawNumber(ctx, value, x, y) {
   ctx.save();
   ctx.font = `57px ${NUMBER_FONT}`;
@@ -464,9 +476,11 @@ export function renderCard(canvas, card, { scale = 1 } = {}) {
     ctx.drawImage(uniqueIcon, 60, ultimateTop, 177, 64);
   }
 
-  // ID, name.
+  // Group name at the old ID position; card number moves to the right.
+  const groupName = data.group === '防御组' ? '防御组' : '进攻组';
+  drawHeaderText(ctx, groupName, idX + 8, idY - 4, HEADER_GROUP_SIZE, 6);
   if (data.number) {
-    drawCentred(ctx, String(data.number), idX, idY, `italic 44px ${FONT}`, 6);
+    drawHeaderText(ctx, String(data.number), HEADER_NUMBER_X, idY + 4, HEADER_NUMBER_SIZE, 6);
   }
   if (data.name) {
     drawCentred(ctx, String(data.name), nameX, nameY, `italic 44px ${FONT}`, 6);
@@ -769,10 +783,14 @@ export async function buildCardSvg(card) {
   });
   if (ultimate) parts.push(svgImage(uniqueIcon, 60, ultimateTop, 177, 64));
 
+  const groupName = data.group === '防御组' ? '防御组' : '进攻组';
+  parts.push(`<g transform="translate(${idX + 8} ${idY - 4}) skewX(${HEADER_SKEW})">${svgText(groupName, {
+    x: 0, y: 0, size: HEADER_GROUP_SIZE, italic: true, anchor: 'middle', stroke: 6,
+  })}</g>`);
   if (data.number) {
-    parts.push(svgText(String(data.number), {
-      x: idX, y: idY, size: 44, italic: true, anchor: 'middle', stroke: 6,
-    }));
+    parts.push(`<g transform="translate(${HEADER_NUMBER_X} ${idY + 4}) skewX(${HEADER_SKEW})">${svgText(String(data.number), {
+      x: 0, y: 0, size: HEADER_NUMBER_SIZE, italic: true, anchor: 'middle', stroke: 6,
+    })}</g>`);
   }
   if (data.name) {
     parts.push(svgText(String(data.name), {

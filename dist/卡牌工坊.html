@@ -3181,9 +3181,16 @@ input[type="range"]::-moz-range-thumb {
             </div>
 
             <div class="field-grid">
-              <label class="field field-wide" for="fieldLibrary">
+              <label class="field" for="fieldLibrary">
                 <span class="field-label">所属卡库<small>用于分类管理</small></span>
                 <select id="fieldLibrary"></select>
+              </label>
+              <label class="field" for="fieldGroup">
+                <span class="field-label">卡面组别<small>显示在卡面左上</small></span>
+                <select id="fieldGroup">
+                  <option value="进攻组">进攻组</option>
+                  <option value="防御组">防御组</option>
+                </select>
               </label>
               <label class="field field-wide" for="fieldName">
                 <span class="field-label">人物姓名 <em>必填</em><small id="nameCount">0/16</small></span>
@@ -3477,6 +3484,10 @@ input[type="range"]::-moz-range-thumb {
             <li><span>2</span><p><strong>上传透明底立绘：</strong>在卡面上拖动图片调整位置，滚轮或双指缩放。默认 50% 宽度叠加，透明背景 PNG 效果最佳。</p></li>
             <li><span>3</span><p><strong>导出多种格式：</strong>支持 PNG / JPEG / WebP / SVG。原图 886×1181 适合打印与收藏，缩略图 443×591 适合桌游模拟器与社交平台；SVG 的文字是矢量，底图与徽记内嵌为位图。</p></li>
           </ol>
+        </section>
+        <section>
+          <h3>组别与编号</h3>
+          <p>在「角色信息」中选择卡面组别「进攻组」或「防御组」。卡面左上方会显示组名，右上角显示卡牌编号，和参考卡图保持一致。</p>
         </section>
         <section>
           <h3>卡库分类</h3>
@@ -3795,6 +3806,10 @@ const db = {
 
 const CARD_WIDTH = 886;
 const CARD_HEIGHT = 1181;
+const HEADER_GROUP_SIZE = 46;
+const HEADER_NUMBER_SIZE = 44;
+const HEADER_NUMBER_X = 735;
+const HEADER_SKEW = -9;
 
 const CARD_SIZE = { width: CARD_WIDTH, height: CARD_HEIGHT };
 
@@ -4076,6 +4091,14 @@ function drawCentred(ctx, text, x, y, font, lineWidth) {
   strokeText(ctx, text, x, y, lineWidth);
 }
 
+function drawHeaderText(ctx, text, x, y, size, lineWidth, skew = HEADER_SKEW) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.transform(1, 0, Math.tan((skew * Math.PI) / 180), 1, 0, 0);
+  drawCentred(ctx, text, 0, 0, `italic ${size}px ${FONT}`, lineWidth);
+  ctx.restore();
+}
+
 function drawNumber(ctx, value, x, y) {
   ctx.save();
   ctx.font = `57px ${NUMBER_FONT}`;
@@ -4250,9 +4273,11 @@ function renderCard(canvas, card, { scale = 1 } = {}) {
     ctx.drawImage(uniqueIcon, 60, ultimateTop, 177, 64);
   }
 
-  // ID, name.
+  // Group name at the old ID position; card number moves to the right.
+  const groupName = data.group === '防御组' ? '防御组' : '进攻组';
+  drawHeaderText(ctx, groupName, idX + 8, idY - 4, HEADER_GROUP_SIZE, 6);
   if (data.number) {
-    drawCentred(ctx, String(data.number), idX, idY, `italic 44px ${FONT}`, 6);
+    drawHeaderText(ctx, String(data.number), HEADER_NUMBER_X, idY + 4, HEADER_NUMBER_SIZE, 6);
   }
   if (data.name) {
     drawCentred(ctx, String(data.name), nameX, nameY, `italic 44px ${FONT}`, 6);
@@ -4555,10 +4580,14 @@ async function buildCardSvg(card) {
   });
   if (ultimate) parts.push(svgImage(uniqueIcon, 60, ultimateTop, 177, 64));
 
+  const groupName = data.group === '防御组' ? '防御组' : '进攻组';
+  parts.push(`<g transform="translate(${idX + 8} ${idY - 4}) skewX(${HEADER_SKEW})">${svgText(groupName, {
+    x: 0, y: 0, size: HEADER_GROUP_SIZE, italic: true, anchor: 'middle', stroke: 6,
+  })}</g>`);
   if (data.number) {
-    parts.push(svgText(String(data.number), {
-      x: idX, y: idY, size: 44, italic: true, anchor: 'middle', stroke: 6,
-    }));
+    parts.push(`<g transform="translate(${HEADER_NUMBER_X} ${idY + 4}) skewX(${HEADER_SKEW})">${svgText(String(data.number), {
+      x: 0, y: 0, size: HEADER_NUMBER_SIZE, italic: true, anchor: 'middle', stroke: 6,
+    })}</g>`);
   }
   if (data.name) {
     parts.push(svgText(String(data.name), {
@@ -4642,6 +4671,7 @@ const SKILL_LIMIT = 2;
 const DESCRIPTION_WARN_LENGTH = 86;
 const DESCRIPTION_LIMIT = 240;
 const LIBRARY_NAME_LIMIT = 24;
+const CARD_RENDER_VERSION = 2;
 
 const EXPORT_FORMATS = {
   png: {
@@ -4736,6 +4766,12 @@ let hintTimer = null;
 /* Data helpers                                                        */
 /* ------------------------------------------------------------------ */
 
+function inferCardGroup(raw = {}) {
+  if (raw.group === '进攻组' || raw.group === '防御组') return raw.group;
+  if (raw.sourceGroup === '进攻组' || raw.sourceGroup === '防御组') return raw.sourceGroup;
+  return String(raw.id || '').startsWith('bengkai-SH-') ? '防御组' : '进攻组';
+}
+
 function normalizeSkill(raw = {}) {
   return {
     id: raw.id || uid(),
@@ -4754,6 +4790,7 @@ function normalizeCard(raw = {}) {
     name: String(raw.name || '').slice(0, 16),
     number: String(raw.number || '').slice(0, 14),
     level,
+    group: inferCardGroup(raw),
     category: String(raw.category || '').slice(0, 4),
     hp: clamp(Number.isFinite(Number(raw.hp)) ? Number(raw.hp) : 0, 0, 9),
     atk: clamp(Number.isFinite(Number(raw.atk)) ? Number(raw.atk) : 0, 0, 9),
@@ -4779,6 +4816,7 @@ function createBlankCard(libraryId = null) {
     name: '',
     number: '',
     level: 'SR',
+    group: '进攻组',
     category: '',
     hp: 0,
     atk: 0,
@@ -4847,7 +4885,21 @@ async function initializeLibraries() {
       card.libraryId = fallback.id;
       changed = true;
     }
+    if (card.group !== '进攻组' && card.group !== '防御组') {
+      card.group = inferCardGroup(card);
+      changed = true;
+    }
     if (changed) await db.saveCard(card);
+  }
+
+  // Repaint stored thumbnails when the card template changes.
+  const renderVersion = Number(await db.getMeta('cardRenderVersion')) || 0;
+  if (renderVersion !== CARD_RENDER_VERSION) {
+    for (const card of cards) {
+      card.thumbUpdatedAt = 0;
+      await db.saveCard(card);
+    }
+    await db.setMeta('cardRenderVersion', CARD_RENDER_VERSION);
   }
 
   state.libraries = libraries;
@@ -4996,6 +5048,7 @@ function syncForm() {
   if (!card) return;
   setInputValue($('#fieldName'), card.name);
   setInputValue($('#fieldNumber'), card.number);
+  setInputValue($('#fieldGroup'), card.group);
   setInputValue($('#fieldCategory'), card.category);
   setInputValue($('#fieldHp'), card.hp);
   setInputValue($('#fieldAtk'), card.atk);
@@ -6487,6 +6540,10 @@ function bindEditorEvents() {
         updateNameCount();
         markChanged();
         break;
+      case 'fieldGroup':
+        state.card.group = target.value === '防御组' ? '防御组' : '进攻组';
+        markChanged();
+        break;
       case 'fieldCategory':
         state.card.category = Array.from(target.value).slice(0, 4).join('');
         updateCategoryChips();
@@ -6515,6 +6572,9 @@ function bindEditorEvents() {
       markChanged();
       const library = libraryById(state.card.libraryId);
       if (library) showToast(`卡牌已归入「${library.name}」`);
+    } else if (event.target.id === 'fieldGroup') {
+      state.card.group = event.target.value === '防御组' ? '防御组' : '进攻组';
+      markChanged();
     }
   });
 

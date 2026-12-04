@@ -198,9 +198,16 @@
             </div>
 
             <div class="field-grid">
-              <label class="field field-wide" for="fieldLibrary">
+              <label class="field" for="fieldLibrary">
                 <span class="field-label">所属卡库<small>用于分类管理</small></span>
                 <select id="fieldLibrary"></select>
+              </label>
+              <label class="field" for="fieldGroup">
+                <span class="field-label">卡面组别<small>显示在卡面左上</small></span>
+                <select id="fieldGroup">
+                  <option value="进攻组">进攻组</option>
+                  <option value="防御组">防御组</option>
+                </select>
               </label>
               <label class="field field-wide" for="fieldName">
                 <span class="field-label">人物姓名 <em>必填</em><small id="nameCount">0/16</small></span>
@@ -494,6 +501,10 @@
             <li><span>2</span><p><strong>上传透明底立绘：</strong>在卡面上拖动图片调整位置，滚轮或双指缩放。默认 50% 宽度叠加，透明背景 PNG 效果最佳。</p></li>
             <li><span>3</span><p><strong>导出多种格式：</strong>支持 PNG / JPEG / WebP / SVG。原图 886×1181 适合打印与收藏，缩略图 443×591 适合桌游模拟器与社交平台；SVG 的文字是矢量，底图与徽记内嵌为位图。</p></li>
           </ol>
+        </section>
+        <section>
+          <h3>组别与编号</h3>
+          <p>在「角色信息」中选择卡面组别「进攻组」或「防御组」。卡面左上方会显示组名，右上角显示卡牌编号，和参考卡图保持一致。</p>
         </section>
         <section>
           <h3>卡库分类</h3>

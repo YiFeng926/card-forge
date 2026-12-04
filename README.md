@@ -23,6 +23,7 @@
 ## 能做什么
 
 - **原站同款模板**：SR 神秘紫、SSR 熔金、UR 绯红，卡面尺寸 886 × 1181。
+- **组别与编号**：编辑页可选择「进攻组 / 防御组」，组名显示在卡面左上，卡牌编号移动到右上，排版按参考卡图对齐。
 - **修正后的图层**：立绘不会挡住姓名板、生命值、战斗值、类别等卡框 UI；不上传立绘时则完全保留原站像素。
 - **完整角色字段**：人物姓名、编号、种类、生命（0–9）、战斗（0–9）、最多 2 个技能、1 个绝技。
 - **透明立绘叠加**：上传 PNG / JPG / WebP，默认按卡面宽度 50% 叠加，可拖动、滚轮缩放、手机双指缩放；自动压缩，只存本机。
@@ -34,6 +35,15 @@
 - **PWA**：可安装到桌面 / 手机主屏幕，离线可用。
 - **单文件离线版**：一个 HTML 文件，双击即可打开，不需要服务器。
 - **隐私**：没有后端、没有账号、没有上传；所有内容保存在浏览器 IndexedDB 中。
+
+![组别与编号](./docs/preview-group-header.png)
+
+## 组别与编号
+
+- 编辑页新增「卡面组别」：进攻组 / 防御组。
+- 卡面左上方显示组名，原来编号的位置留给组名。
+- 卡牌编号移到右上角，使用原有字体和描边样式。
+- 旧卡牌会自动补全组别：CF 编号归入进攻组，SH 编号归入防御组；其他卡可在编辑页手动切换。
 
 ![卡库分类](./docs/preview-libraries.png)
 
@@ -75,7 +85,7 @@ desktop\release\卡牌工坊-Windows-x64.zip   (约 153 MB)
 - 系统要求：Windows 10 / 11 x64
 - 软件未签名，首次运行可能出现 SmartScreen 提示
 - 桌面版使用 Electron 45，构建说明见 [`desktop/README.md`](./desktop/README.md)
-- 压缩包 SHA-256：`6E791B17219AAEDAF0E8F59C838988A6F102A963AA88A8A7A3FB3B9FB4BD3261`
+- 压缩包 SHA-256：`BA71405E06BA5D60FEB4F8D4CE02BE5F9F78BA1340ED02742C50EDB70C6396E6`
 
 ## 本地可分享的 Android 软件
 
@@ -92,7 +102,7 @@ dist\卡牌工坊-Android.apk
 - PNG / JPEG / WebP 保存到系统相册 `Pictures/卡牌工坊`
 - SVG 保存到系统下载目录 `Download/卡牌工坊`
 - 构建说明见 [`android/README.md`](./android/README.md)
-- SHA-256：`2A4559DE788C78D507C55AD66C922BAAEEACDDE7C2A20720B2E946293192E300`
+- SHA-256：`1CCEC10FA0D24D96D91171C4BA7D406CFA3D6D5E559A7C9625DC49C7E79D0D63`
 
 <p align="center">
   <img src="./docs/preview-android.png" width="300" alt="卡牌工坊 Android 版">
