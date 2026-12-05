@@ -276,10 +276,10 @@ function drawFullArtBackground(ctx, theme, width, height) {
   ctx.fillRect(0, 0, width, height);
 }
 
-function fitHeaderText(ctx, text, maxWidth, start = 44, minimum = 24) {
+function fitHeaderText(ctx, text, maxWidth, start = 44, minimum = 24, italic = true) {
   let size = start;
   while (size > minimum) {
-    ctx.font = `italic ${size}px ${FONT}`;
+    ctx.font = `${italic ? 'italic ' : ''}${size}px ${FONT}`;
     if (ctx.measureText(text).width <= maxWidth) return size;
     size -= 1;
   }
@@ -302,9 +302,19 @@ function drawFullArtHeader(ctx, data, width) {
     ctx.font = `italic ${HEADER_NUMBER_SIZE}px ${FONT}`;
     const numberWidth = number ? ctx.measureText(number).width : 0;
     const maxNameWidth = width - FULLART_NUMBER_RIGHT - numberWidth - FULLART_NAME_X - 34;
-    const size = fitHeaderText(ctx, name, maxNameWidth);
-    drawFullArtText(ctx, name, FULLART_NAME_X, FULLART_HEADER_Y, 'left', size);
+    const size = fitHeaderText(ctx, name, maxNameWidth, 44, 24, false);
+    drawFullArtName(ctx, name, FULLART_NAME_X, FULLART_HEADER_Y, 'left', size);
   }
+  ctx.restore();
+}
+
+function drawFullArtName(ctx, text, x, y, align, size) {
+  ctx.save();
+  ctx.font = `${size}px ${FONT}`;
+  ctx.textAlign = align;
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#fff';
+  strokeText(ctx, text, x, y, 6);
   ctx.restore();
 }
 
@@ -969,10 +979,10 @@ export async function buildCardSvg(card) {
       ctx.font = `italic ${HEADER_NUMBER_SIZE}px ${FONT}`;
       const numberWidth = number ? ctx.measureText(number).width : 0;
       const maxNameWidth = width - FULLART_NUMBER_RIGHT - numberWidth - FULLART_NAME_X - 34;
-      const size = fitHeaderText(ctx, name, maxNameWidth);
-      parts.push(`<g transform="translate(${FULLART_NAME_X} ${FULLART_HEADER_Y}) skewX(${HEADER_SKEW})">${svgText(name, {
-        x: 0, y: 0, size, italic: true, anchor: 'start', stroke: 6,
-      })}</g>`);
+      const size = fitHeaderText(ctx, name, maxNameWidth, 44, 24, false);
+      parts.push(svgText(name, {
+        x: FULLART_NAME_X, y: FULLART_HEADER_Y, size, italic: false, anchor: 'start', stroke: 6,
+      }));
     }
   } else {
     const groupName = data.group === '防御组' ? '防御组' : '进攻组';
