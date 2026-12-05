@@ -13,8 +13,24 @@ const HEADER_GROUP_SIZE = 46;
 const HEADER_NUMBER_SIZE = 44;
 const HEADER_NUMBER_X = 735;
 const HEADER_SKEW = -9;
+const FULLART_NAME_X = 64;
+const FULLART_NUMBER_RIGHT = 58;
+const FULLART_HEADER_Y = 112;
 
 export const CARD_SIZE = { width: CARD_WIDTH, height: CARD_HEIGHT };
+
+export const CARD_TEMPLATES = {
+  classic: {
+    key: 'classic',
+    name: '原版模板',
+    description: '完整卡头、稀有度与组别',
+  },
+  fullart: {
+    key: 'fullart',
+    name: '全幅模板',
+    description: '卡图全屏，只保留姓名与编号',
+  },
+};
 
 export const THEMES = {
   SR: {
@@ -197,6 +213,112 @@ export function invalidatePortrait(src) {
   portraitPromises.delete(src);
 }
 
+function isFullArt(card) {
+  return card?.template === 'fullart';
+}
+
+const portraitOpaqueCache = new Map();
+
+function portraitFillsCard(image) {
+  if (!image) return false;
+  const key = image.src || '';
+  if (portraitOpaqueCache.has(key)) return portraitOpaqueCache.get(key);
+  try {
+    const sample = document.createElement('canvas');
+    sample.width = 28;
+    sample.height = 28;
+    const sampleCtx = sample.getContext('2d', { willReadFrequently: true });
+    sampleCtx.drawImage(image, 0, 0, 28, 28);
+    const data = sampleCtx.getImageData(0, 0, 28, 28).data;
+    let opaque = 0;
+    for (let index = 3; index < data.length; index += 4) {
+      if (data[index] > 20) opaque += 1;
+    }
+    const result = opaque / (28 * 28) > 0.72;
+    if (portraitOpaqueCache.size > 24) {
+      portraitOpaqueCache.delete(portraitOpaqueCache.keys().next().value);
+    }
+    portraitOpaqueCache.set(key, result);
+    return result;
+  } catch (error) {
+    return false;
+  }
+}
+
+function drawImageCover(ctx, image, width, height) {
+  const scale = Math.max(width / image.naturalWidth, height / image.naturalHeight);
+  const drawWidth = image.naturalWidth * scale;
+  const drawHeight = image.naturalHeight * scale;
+  ctx.drawImage(image, (width - drawWidth) / 2, (height - drawHeight) / 2, drawWidth, drawHeight);
+}
+
+function drawFullArtBackground(ctx, theme, width, height) {
+  const base = ctx.createLinearGradient(0, 0, 0, height);
+  base.addColorStop(0, theme.deep);
+  base.addColorStop(0.38, '#0a0a12');
+  base.addColorStop(0.72, '#07080d');
+  base.addColorStop(1, theme.deep);
+  ctx.fillStyle = base;
+  ctx.fillRect(0, 0, width, height);
+
+  const glow = ctx.createRadialGradient(
+    width * 0.5,
+    height * 0.36,
+    0,
+    width * 0.5,
+    height * 0.36,
+    width * 0.72,
+  );
+  glow.addColorStop(0, theme.glow);
+  glow.addColorStop(0.42, `${theme.glow}55`);
+  glow.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, width, height);
+}
+
+function fitHeaderText(ctx, text, maxWidth, start = 44, minimum = 24) {
+  let size = start;
+  while (size > minimum) {
+    ctx.font = `italic ${size}px ${FONT}`;
+    if (ctx.measureText(text).width <= maxWidth) return size;
+    size -= 1;
+  }
+  return minimum;
+}
+
+function drawFullArtHeader(ctx, data, width) {
+  const name = String(data.name || '');
+  const number = String(data.number || '');
+  ctx.save();
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#fff';
+
+  if (number) {
+    ctx.font = `italic ${HEADER_NUMBER_SIZE}px ${FONT}`;
+    drawFullArtText(ctx, number, width - FULLART_NUMBER_RIGHT, FULLART_HEADER_Y, 'right');
+  }
+
+  if (name) {
+    ctx.font = `italic ${HEADER_NUMBER_SIZE}px ${FONT}`;
+    const numberWidth = number ? ctx.measureText(number).width : 0;
+    const maxNameWidth = width - FULLART_NUMBER_RIGHT - numberWidth - FULLART_NAME_X - 34;
+    const size = fitHeaderText(ctx, name, maxNameWidth);
+    drawFullArtText(ctx, name, FULLART_NAME_X, FULLART_HEADER_Y, 'left', size);
+  }
+  ctx.restore();
+}
+
+function drawFullArtText(ctx, text, x, y, align, size = HEADER_NUMBER_SIZE) {
+  ctx.save();
+  ctx.font = `italic ${size}px ${FONT}`;
+  ctx.textAlign = align;
+  ctx.textBaseline = 'middle';
+  ctx.translate(x, y);
+  ctx.transform(1, 0, Math.tan((HEADER_SKEW * Math.PI) / 180), 1, 0, 0);
+  strokeText(ctx, text, 0, 0, 6);
+  ctx.restore();
+}
+
 /* ------------------------------------------------------------------ */
 /* Exact text/layout helpers from the original template                */
 /* ------------------------------------------------------------------ */
@@ -323,10 +445,11 @@ export function renderCard(canvas, card, { scale = 1 } = {}) {
   const theme = THEMES[data.level] || THEMES.SR;
   const levelAssets = ASSETS[theme.key] || ASSETS.SR;
   const base = getTemplateAsset(levelAssets.background);
-  if (!base) return false;
+  const fullArt = isFullArt(data);
+  if (!base && !fullArt) return false;
 
-  const width = base.naturalWidth || CARD_WIDTH;
-  const height = base.naturalHeight || CARD_HEIGHT;
+  const width = base?.naturalWidth || CARD_WIDTH;
+  const height = base?.naturalHeight || CARD_HEIGHT;
   const pixelWidth = Math.max(1, Math.round(width * scale));
   const pixelHeight = Math.max(1, Math.round(height * scale));
 
@@ -337,11 +460,22 @@ export function renderCard(canvas, card, { scale = 1 } = {}) {
   if (!ctx) return false;
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
   ctx.clearRect(0, 0, width, height);
-  ctx.drawImage(base, 0, 0, width, height);
+
+  const portrait = getPortrait(data.portrait);
+  const portraitAsBackground = fullArt && portrait && data.portrait && portraitFillsCard(portrait);
+
+  if (fullArt) {
+    if (portraitAsBackground) {
+      drawImageCover(ctx, portrait, width, height);
+    } else {
+      drawFullArtBackground(ctx, theme, width, height);
+    }
+  } else {
+    ctx.drawImage(base, 0, 0, width, height);
+  }
 
   // Portrait is layered over the base exactly like the source tool.
-  const portrait = getPortrait(data.portrait);
-  if (portrait && data.portrait) {
+  if (portrait && data.portrait && !portraitAsBackground) {
     const portraitWidth = width * clamp(Number(data.portraitScale) || 0.5, 0.1, 2);
     const ratio = portrait.naturalHeight / portrait.naturalWidth;
     const portraitHeight = portraitWidth * ratio;
@@ -355,10 +489,12 @@ export function renderCard(canvas, card, { scale = 1 } = {}) {
   // hides the header and stat chips. Re-apply just those UI layers here so the
   // portrait sits between the background and the frame, not above the labels.
   // With no portrait we skip the overlays, keeping the blank template pixel-exact.
-  if (portrait && data.portrait) {
+  if ((portrait && data.portrait) || fullArt) {
     const headerOverlay = getTemplateAsset(levelAssets.headerOverlay);
     const statsOverlay = getTemplateAsset(levelAssets.statsOverlay);
-    if (headerOverlay) ctx.drawImage(headerOverlay, 0, 0, width, height);
+    if (!fullArt && portrait && data.portrait && headerOverlay) {
+      ctx.drawImage(headerOverlay, 0, 0, width, height);
+    }
     if (statsOverlay) ctx.drawImage(statsOverlay, 0, 0, width, height);
   }
 
@@ -476,22 +612,28 @@ export function renderCard(canvas, card, { scale = 1 } = {}) {
     ctx.drawImage(uniqueIcon, 60, ultimateTop, 177, 64);
   }
 
-  // Group name at the old ID position; card number moves to the right.
-  const groupName = data.group === '防御组' ? '防御组' : '进攻组';
-  const groupOffsetX = data.level === 'SSR' ? 20 : data.level === 'UR' ? 35 : 8;
-  drawCentred(
-    ctx,
-    groupName,
-    idX + groupOffsetX,
-    idY - 8,
-    `${HEADER_GROUP_SIZE}px ${FONT}`,
-    6,
-  );
-  if (data.number) {
-    drawHeaderText(ctx, String(data.number), HEADER_NUMBER_X, idY + 4, HEADER_NUMBER_SIZE, 6);
-  }
-  if (data.name) {
-    drawCentred(ctx, String(data.name), nameX, nameY, `italic 44px ${FONT}`, 6);
+  if (fullArt) {
+    // The full-art template deliberately omits the rarity badge, group and
+    // white header strip; only the name and number remain.
+    drawFullArtHeader(ctx, data, width);
+  } else {
+    // Group name at the old ID position; card number moves to the right.
+    const groupName = data.group === '防御组' ? '防御组' : '进攻组';
+    const groupOffsetX = data.level === 'SSR' ? 20 : data.level === 'UR' ? 35 : 8;
+    drawCentred(
+      ctx,
+      groupName,
+      idX + groupOffsetX,
+      idY - 8,
+      `${HEADER_GROUP_SIZE}px ${FONT}`,
+      6,
+    );
+    if (data.number) {
+      drawHeaderText(ctx, String(data.number), HEADER_NUMBER_X, idY + 4, HEADER_NUMBER_SIZE, 6);
+    }
+    if (data.name) {
+      drawCentred(ctx, String(data.name), nameX, nameY, `italic 44px ${FONT}`, 6);
+    }
   }
 
   // Life / combat / category.
@@ -622,6 +764,11 @@ function svgImage(dataUrl, x, y, width, height) {
   return `<image href="${dataUrl}" x="${x}" y="${y}" width="${width}" height="${height}" preserveAspectRatio="none"/>`;
 }
 
+function svgImageCover(dataUrl, x, y, width, height) {
+  if (!dataUrl) return '';
+  return `<image href="${dataUrl}" x="${x}" y="${y}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid slice"/>`;
+}
+
 function svgText(content, {
   x,
   y,
@@ -656,6 +803,7 @@ export async function buildCardSvg(card) {
   await Promise.all([loadTemplateAssets(), loadCardFonts()]);
   const theme = THEMES[data.level] || THEMES.SR;
   const levelAssets = ASSETS[theme.key] || ASSETS.SR;
+  const fullArt = isFullArt(data);
   const width = CARD_WIDTH;
   const height = CARD_HEIGHT;
   const [fonts, background, headerOverlay, statsOverlay, skillIcon, uniqueIcon, skillBackground, uniqueBackground] =
@@ -676,6 +824,7 @@ export async function buildCardSvg(card) {
     portrait = await preloadPortrait(data.portrait).catch(() => null);
     if (portrait) portraitData = imageToPngDataUrl(portrait);
   }
+  const portraitAsBackground = fullArt && portrait && portraitFillsCard(portrait);
 
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -762,18 +911,35 @@ export async function buildCardSvg(card) {
   parts.push('<defs><style>');
   parts.push(`@font-face{font-family:CardFont1;src:url("${fonts.primary}") format("truetype");font-style:normal;font-weight:normal;}`);
   parts.push(`@font-face{font-family:CardFontNumber;src:url("${fonts.numbers}") format("opentype");font-style:normal;font-weight:normal;}`);
-  parts.push('</style></defs>');
-  parts.push(svgImage(background, 0, 0, width, height));
+  parts.push('</style>');
+  parts.push(`<linearGradient id="fullart-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${theme.deep}"/><stop offset="0.4" stop-color="#0a0a12"/><stop offset="0.72" stop-color="#07080d"/><stop offset="1" stop-color="${theme.deep}"/></linearGradient>`);
+  parts.push(`<radialGradient id="fullart-glow" cx="50%" cy="36%" r="72%"><stop offset="0" stop-color="${theme.glow}" stop-opacity="0.6"/><stop offset="0.45" stop-color="${theme.glow}" stop-opacity="0.18"/><stop offset="1" stop-color="${theme.glow}" stop-opacity="0"/></radialGradient>`);
+  parts.push('</defs>');
+
+  if (fullArt) {
+    if (portraitAsBackground) {
+      parts.push(svgImageCover(portraitData, 0, 0, width, height));
+    } else {
+      parts.push(`<rect width="${width}" height="${height}" fill="url(#fullart-bg)"/>`);
+      parts.push(`<rect width="${width}" height="${height}" fill="url(#fullart-glow)"/>`);
+    }
+  } else {
+    parts.push(svgImage(background, 0, 0, width, height));
+  }
 
   if (portrait && portraitData) {
-    const portraitWidth = width * clamp(Number(data.portraitScale) || 0.5, 0.1, 2);
-    const ratio = portrait.naturalHeight / portrait.naturalWidth;
-    const portraitHeight = portraitWidth * ratio;
-    const position = data.portraitPosition || { x: 50, y: 50 };
-    const x = (clamp(Number(position.x) || 50, 0, 100) / 100) * width - portraitWidth / 2;
-    const y = (clamp(Number(position.y) || 50, 0, 100) / 100) * height - portraitHeight / 2;
-    parts.push(svgImage(portraitData, x, y, portraitWidth, portraitHeight));
-    parts.push(svgImage(headerOverlay, 0, 0, width, height));
+    if (!portraitAsBackground) {
+      const portraitWidth = width * clamp(Number(data.portraitScale) || 0.5, 0.1, 2);
+      const ratio = portrait.naturalHeight / portrait.naturalWidth;
+      const portraitHeight = portraitWidth * ratio;
+      const position = data.portraitPosition || { x: 50, y: 50 };
+      const x = (clamp(Number(position.x) || 50, 0, 100) / 100) * width - portraitWidth / 2;
+      const y = (clamp(Number(position.y) || 50, 0, 100) / 100) * height - portraitHeight / 2;
+      parts.push(svgImage(portraitData, x, y, portraitWidth, portraitHeight));
+    }
+    if (!fullArt) parts.push(svgImage(headerOverlay, 0, 0, width, height));
+  }
+  if ((portrait && portraitData) || fullArt) {
     parts.push(svgImage(statsOverlay, 0, 0, width, height));
   }
 
@@ -791,20 +957,39 @@ export async function buildCardSvg(card) {
   });
   if (ultimate) parts.push(svgImage(uniqueIcon, 60, ultimateTop, 177, 64));
 
-  const groupName = data.group === '防御组' ? '防御组' : '进攻组';
-  const groupOffsetX = data.level === 'SSR' ? 20 : data.level === 'UR' ? 35 : 8;
-  parts.push(svgText(groupName, {
-    x: idX + groupOffsetX, y: idY - 8, size: HEADER_GROUP_SIZE, italic: false, anchor: 'middle', stroke: 6,
-  }));
-  if (data.number) {
-    parts.push(`<g transform="translate(${HEADER_NUMBER_X} ${idY + 4}) skewX(${HEADER_SKEW})">${svgText(String(data.number), {
-      x: 0, y: 0, size: HEADER_NUMBER_SIZE, italic: true, anchor: 'middle', stroke: 6,
-    })}</g>`);
-  }
-  if (data.name) {
-    parts.push(svgText(String(data.name), {
-      x: nameX, y: nameY, size: 44, italic: true, anchor: 'middle', stroke: 6,
+  if (fullArt) {
+    const number = String(data.number || '');
+    const name = String(data.name || '');
+    if (number) {
+      parts.push(`<g transform="translate(${width - FULLART_NUMBER_RIGHT} ${FULLART_HEADER_Y}) skewX(${HEADER_SKEW})">${svgText(number, {
+        x: 0, y: 0, size: HEADER_NUMBER_SIZE, italic: true, anchor: 'end', stroke: 6,
+      })}</g>`);
+    }
+    if (name) {
+      ctx.font = `italic ${HEADER_NUMBER_SIZE}px ${FONT}`;
+      const numberWidth = number ? ctx.measureText(number).width : 0;
+      const maxNameWidth = width - FULLART_NUMBER_RIGHT - numberWidth - FULLART_NAME_X - 34;
+      const size = fitHeaderText(ctx, name, maxNameWidth);
+      parts.push(`<g transform="translate(${FULLART_NAME_X} ${FULLART_HEADER_Y}) skewX(${HEADER_SKEW})">${svgText(name, {
+        x: 0, y: 0, size, italic: true, anchor: 'start', stroke: 6,
+      })}</g>`);
+    }
+  } else {
+    const groupName = data.group === '防御组' ? '防御组' : '进攻组';
+    const groupOffsetX = data.level === 'SSR' ? 20 : data.level === 'UR' ? 35 : 8;
+    parts.push(svgText(groupName, {
+      x: idX + groupOffsetX, y: idY - 8, size: HEADER_GROUP_SIZE, italic: false, anchor: 'middle', stroke: 6,
     }));
+    if (data.number) {
+      parts.push(`<g transform="translate(${HEADER_NUMBER_X} ${idY + 4}) skewX(${HEADER_SKEW})">${svgText(String(data.number), {
+        x: 0, y: 0, size: HEADER_NUMBER_SIZE, italic: true, anchor: 'middle', stroke: 6,
+      })}</g>`);
+    }
+    if (data.name) {
+      parts.push(svgText(String(data.name), {
+        x: nameX, y: nameY, size: 44, italic: true, anchor: 'middle', stroke: 6,
+      }));
+    }
   }
 
   parts.push(`<g transform="translate(265 ${powerY}) skewX(-10)">${svgText(String(data.hp ?? 0), {

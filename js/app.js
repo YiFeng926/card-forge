@@ -110,6 +110,9 @@ const state = {
   libraries: [],
   libraryCards: [],
   activeLibraryId: 'all',
+  libraryQuery: '',
+  libraryGroupFilter: 'all',
+  libraryLevelFilter: 'all',
   editingLibraryId: null,
   libraryEditorMode: 'create',
   pendingMoveCardId: null,
@@ -158,6 +161,7 @@ function normalizeCard(raw = {}) {
     name: String(raw.name || '').slice(0, 16),
     number: String(raw.number || '').slice(0, 14),
     level,
+    template: raw.template === 'fullart' ? 'fullart' : 'classic',
     group: inferCardGroup(raw),
     category: String(raw.category || '').slice(0, 4),
     hp: clamp(Number.isFinite(Number(raw.hp)) ? Number(raw.hp) : 0, 0, 9),
@@ -294,7 +298,10 @@ function meaningfulSkill(skill) {
 function renderPreviewNow() {
   if (!state.card) return;
   renderCard(previewCanvas, state.card, { scale: PREVIEW_SCALE });
-  if (cardStage) cardStage.dataset.level = state.card.level;
+  if (cardStage) {
+    cardStage.dataset.level = state.card.level;
+    cardStage.dataset.template = state.card.template === 'fullart' ? 'fullart' : 'classic';
+  }
 }
 
 const queueRender = rafThrottle(renderPreviewNow);
@@ -365,6 +372,16 @@ function updateLevelButtons() {
   }
 }
 
+function updateTemplateButtons() {
+  const template = state.card?.template === 'fullart' ? 'fullart' : 'classic';
+  $$('.template-option').forEach((button) => {
+    const active = button.dataset.template === template;
+    button.classList.toggle('is-active', active);
+    button.setAttribute('aria-checked', String(active));
+  });
+  if (cardStage) cardStage.dataset.template = template;
+}
+
 function updateCategoryChips() {
   const category = String(state.card?.category || '');
   $$('.choice-chip').forEach((chip) => {
@@ -422,6 +439,7 @@ function syncForm() {
   setInputValue($('#fieldAtk'), card.atk);
   updateNameCount();
   updateLevelButtons();
+  updateTemplateButtons();
   updateCategoryChips();
   syncLibrarySelect();
   syncPortraitUI();
@@ -1307,6 +1325,57 @@ function activeLibraryCards(cards = state.libraryCards) {
   return cards.filter((card) => card.libraryId === state.activeLibraryId);
 }
 
+function hasLibraryFilters() {
+  return Boolean(
+    String(state.libraryQuery || '').trim()
+    || (state.libraryGroupFilter && state.libraryGroupFilter !== 'all')
+    || (state.libraryLevelFilter && state.libraryLevelFilter !== 'all'),
+  );
+}
+
+function cardMatchesLibraryFilters(card) {
+  if (state.libraryGroupFilter !== 'all' && card.group !== state.libraryGroupFilter) return false;
+  if (state.libraryLevelFilter !== 'all' && card.level !== state.libraryLevelFilter) return false;
+  const query = String(state.libraryQuery || '').trim().toLowerCase();
+  if (!query) return true;
+  const haystack = [
+    card.name,
+    card.number,
+    card.category,
+    card.level,
+    card.group,
+    ...(Array.isArray(card.skills) ? card.skills.flatMap((skill) => [skill.name, skill.description]) : []),
+    card.ultimate?.name,
+    card.ultimate?.description,
+  ].filter(Boolean).join(' ').toLowerCase();
+  return haystack.includes(query);
+}
+
+function filteredLibraryCards(cards = state.libraryCards) {
+  return activeLibraryCards(cards).filter(cardMatchesLibraryFilters);
+}
+
+function syncLibraryFilterInputs() {
+  const search = $('#librarySearch');
+  if (search && document.activeElement !== search) search.value = state.libraryQuery;
+  const clear = $('#librarySearchClear');
+  if (clear) clear.hidden = !String(state.libraryQuery || '').length;
+  const group = $('#libraryGroupFilter');
+  if (group) group.value = state.libraryGroupFilter;
+  const level = $('#libraryRarityFilter');
+  if (level) level.value = state.libraryLevelFilter;
+  const reset = $('#libraryResetFilters');
+  if (reset) reset.hidden = !hasLibraryFilters();
+}
+
+function resetLibraryFilters() {
+  state.libraryQuery = '';
+  state.libraryGroupFilter = 'all';
+  state.libraryLevelFilter = 'all';
+  syncLibraryFilterInputs();
+  renderLibrary(state.libraryCards);
+}
+
 function hasBulkExportSupport() {
   return Boolean(window.cardForgeNative?.chooseExportDirectory)
     || typeof window.showDirectoryPicker === 'function';
@@ -1361,8 +1430,11 @@ async function writeBulkExportFile(target, filename, blob) {
 
 async function exportCurrentLibrary() {
   if (state.libraryExporting) return;
-  const cards = activeLibraryCards(state.libraryCards);
-  if (!cards.length) return;
+  const cards = filteredLibraryCards(state.libraryCards);
+  if (!cards.length) {
+    showToast('当前筛选结果为空，没有可导出的卡牌', 'error');
+    return;
+  }
   if (!hasBulkExportSupport()) {
     showToast('当前环境不支持选择文件夹，请使用 Windows 桌面版或 Chrome/Edge', 'error', 4200);
     return;
@@ -1442,19 +1514,25 @@ function renderLibraryFilters(cards) {
   const current = activeLibrary();
   const title = current ? current.name : '全部卡牌';
   $('#activeLibraryTitle').textContent = title;
-  $('#activeLibraryMeta').textContent = current
-    ? `${activeLibraryCards(cards).length} 张卡牌 · 属于本机卡库`
-    : `${cards.length} 张卡牌 · 按卡库分类管理`;
+  const activeCount = activeLibraryCards(cards).length;
+  const visibleCount = filteredLibraryCards(cards).length;
+  $('#activeLibraryMeta').textContent = hasLibraryFilters()
+    ? `筛选结果 ${visibleCount} / ${activeCount} 张 · 按组别、稀有度或关键词`
+    : current
+      ? `${activeCount} 张卡牌 · 属于本机卡库`
+      : `${cards.length} 张卡牌 · 按卡库分类管理`;
   $('#renameLibraryBtn').hidden = !current;
   $('#deleteLibraryBtn').hidden = !current;
   const exportButton = $('#exportLibraryBtn');
   if (exportButton) {
-    const visibleCount = activeLibraryCards(cards).length;
     exportButton.hidden = !visibleCount || !hasBulkExportSupport() || state.libraryExporting;
-    exportButton.textContent = current ? '导出本库 PNG' : '导出全部 PNG';
+    exportButton.textContent = hasLibraryFilters()
+      ? '导出筛选 PNG'
+      : current ? '导出本库 PNG' : '导出全部 PNG';
   }
   const progress = $('#libraryExportProgress');
   if (progress) progress.hidden = !state.libraryExporting;
+  syncLibraryFilterInputs();
 }
 
 async function openLibrary() {
@@ -1490,22 +1568,34 @@ async function openLibrary() {
 function renderLibrary(cards) {
   const grid = $('#libraryGrid');
   const empty = $('#libraryEmpty');
-  const visible = activeLibraryCards(cards);
   const current = activeLibrary();
+  const filtersActive = hasLibraryFilters();
+  const visible = filteredLibraryCards(cards);
+  const active = activeLibraryCards(cards);
 
   renderLibraryFilters(cards);
   if (!visible.length) {
     grid.innerHTML = '';
     empty.hidden = false;
     $('#clearLibraryBtn').hidden = true;
-    $('#libraryEmptyTitle').textContent = current ? '这个卡库还是空的' : '卡库还是空的';
-    $('#libraryEmptyText').textContent = current
-      ? '在当前卡库新建一张卡牌，或把其他库的卡牌移动过来。'
-      : '新建一张卡牌，开始你的第一份角色档案。';
-    $('#libraryFootNote').textContent = '所有卡牌仅保存在本机';
+    $('#emptyNewCardBtn').hidden = filtersActive;
+    $('#emptyResetFilterBtn').hidden = !filtersActive;
+    if (filtersActive) {
+      $('#libraryEmptyTitle').textContent = '没有匹配的卡牌';
+      $('#libraryEmptyText').textContent = '换个关键词，或清除组别、稀有度筛选。';
+      $('#libraryFootNote').textContent = `筛选 0 / ${active.length} 张`;
+    } else {
+      $('#libraryEmptyTitle').textContent = current ? '这个卡库还是空的' : '卡库还是空的';
+      $('#libraryEmptyText').textContent = current
+        ? '在当前卡库新建一张卡牌，或把其他库的卡牌移动过来。'
+        : '新建一张卡牌，开始你的第一份角色档案。';
+      $('#libraryFootNote').textContent = '所有卡牌仅保存在本机';
+    }
     return;
   }
   empty.hidden = true;
+  $('#emptyNewCardBtn').hidden = false;
+  $('#emptyResetFilterBtn').hidden = true;
   grid.innerHTML = visible.map(libraryTileHTML).join('') + `
     <button class="library-new-tile" type="button" data-new-card>
       <span class="library-new-plus" aria-hidden="true">+</span>
@@ -1515,6 +1605,11 @@ function renderLibrary(cards) {
   `;
   $('#clearLibraryBtn').hidden = false;
   $('#clearLibraryBtn').textContent = current ? '清空当前库' : '清空卡库';
+  if (filtersActive) {
+    $('#libraryFootNote').textContent = `筛选 ${visible.length} / ${active.length} 张 · 仅显示匹配卡牌`;
+  } else {
+    $('#libraryFootNote').textContent = '所有卡牌仅保存在本机';
+  }
 
   const pending = visible.filter((card) => !card.thumb || card.thumbUpdatedAt < card.updatedAt);
   if (!pending.length) return;
@@ -2102,6 +2197,17 @@ function bindEditorEvents() {
     });
   });
 
+  $$('.template-option').forEach((button) => {
+    button.addEventListener('click', () => {
+      const template = button.dataset.template === 'fullart' ? 'fullart' : 'classic';
+      if (!state.card || state.card.template === template) return;
+      state.card.template = template;
+      updateTemplateButtons();
+      markChanged();
+      showToast(template === 'fullart' ? '已切换为全幅模板' : '已切换为原版模板');
+    });
+  });
+
   $$('.stepper button').forEach((button) => {
     button.addEventListener('click', () => {
       const input = document.getElementById(button.dataset.target);
@@ -2168,6 +2274,49 @@ function bindEditorEvents() {
     db.setMeta('activeLibraryId', id).catch(() => {});
     renderLibrary(state.libraryCards);
   });
+
+  const applyLibrarySearch = debounce(() => {
+    renderLibrary(state.libraryCards);
+  }, 130);
+
+  $('#librarySearch')?.addEventListener('input', (event) => {
+    state.libraryQuery = event.target.value;
+    const clear = $('#librarySearchClear');
+    if (clear) clear.hidden = !event.target.value.length;
+    applyLibrarySearch();
+  });
+
+  $('#librarySearch')?.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && state.libraryQuery) {
+      event.preventDefault();
+      state.libraryQuery = '';
+      event.target.value = '';
+      resetLibraryFilters();
+    }
+  });
+
+  $('#librarySearchClear')?.addEventListener('click', () => {
+    state.libraryQuery = '';
+    const search = $('#librarySearch');
+    if (search) {
+      search.value = '';
+      search.focus();
+    }
+    renderLibrary(state.libraryCards);
+  });
+
+  $('#libraryGroupFilter')?.addEventListener('change', (event) => {
+    state.libraryGroupFilter = event.target.value || 'all';
+    renderLibrary(state.libraryCards);
+  });
+
+  $('#libraryRarityFilter')?.addEventListener('change', (event) => {
+    state.libraryLevelFilter = event.target.value || 'all';
+    renderLibrary(state.libraryCards);
+  });
+
+  $('#libraryResetFilters')?.addEventListener('click', resetLibraryFilters);
+  $('#emptyResetFilterBtn')?.addEventListener('click', resetLibraryFilters);
   $('#libraryNameInput').addEventListener('input', (event) => {
     const value = Array.from(event.target.value).slice(0, LIBRARY_NAME_LIMIT).join('');
     if (event.target.value !== value) event.target.value = value;

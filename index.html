@@ -125,8 +125,20 @@
               <span class="step-no">01</span>
               <div>
                 <h3 id="panel-template">模板与等级</h3>
-                <p>原站同款卡框、徽记与字体，切换等级立即换色</p>
+                <p>原版完整卡头，或全幅卡图；切换等级立即换色</p>
               </div>
+            </div>
+            <div class="template-picker" role="radiogroup" aria-label="卡面模板">
+              <button class="template-option is-active" type="button" role="radio" data-template="classic" aria-checked="true">
+                <span class="template-shot template-shot-classic" aria-hidden="true"><i></i><b>SR</b></span>
+                <span class="template-copy"><strong>原版模板</strong><small>完整卡头 · 稀有度 · 组别</small></span>
+                <span class="template-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.2 4.2L19 6.8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+              </button>
+              <button class="template-option" type="button" role="radio" data-template="fullart" aria-checked="false">
+                <span class="template-shot template-shot-full" aria-hidden="true"><i></i><b>名</b></span>
+                <span class="template-copy"><strong>全幅模板</strong><small>卡图全屏 · 只保留姓名与编号</small></span>
+                <span class="template-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.2 4.2L19 6.8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+              </button>
             </div>
             <div class="rarity-picker" role="radiogroup" aria-label="卡牌等级">
               <button class="rarity-option rarity-sr" type="button" role="radio" data-level="SR" aria-checked="true">
@@ -357,12 +369,40 @@
                 <button class="btn btn-subtle btn-sm danger-btn" type="button" id="deleteLibraryBtn" hidden>删除库</button>
               </div>
             </div>
+            <div class="library-querybar">
+              <label class="library-search" for="librarySearch">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m15.2 15.2 4.3 4.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                <input id="librarySearch" type="search" placeholder="搜索姓名、编号、种类、技能…" autocomplete="off" spellcheck="false">
+                <button class="library-search-clear" type="button" id="librarySearchClear" aria-label="清空搜索" hidden>×</button>
+              </label>
+              <div class="library-filter-selects">
+                <label class="library-select-wrap">
+                  <span>组别</span>
+                  <select id="libraryGroupFilter" aria-label="按组别筛选">
+                    <option value="all">全部</option>
+                    <option value="进攻组">进攻组</option>
+                    <option value="防御组">防御组</option>
+                  </select>
+                </label>
+                <label class="library-select-wrap">
+                  <span>稀有度</span>
+                  <select id="libraryRarityFilter" aria-label="按稀有度筛选">
+                    <option value="all">全部</option>
+                    <option value="SR">SR</option>
+                    <option value="SSR">SSR</option>
+                    <option value="UR">UR</option>
+                  </select>
+                </label>
+              </div>
+              <button class="btn btn-subtle btn-sm library-reset-btn" type="button" id="libraryResetFilters" hidden>重置</button>
+            </div>
             <div class="library-grid" id="libraryGrid"></div>
             <div class="library-empty" id="libraryEmpty" hidden>
               <span class="empty-orb">◇</span>
               <strong id="libraryEmptyTitle">卡库还是空的</strong>
               <p id="libraryEmptyText">新建一张卡牌，开始你的第一份角色档案。</p>
               <button class="btn btn-primary" type="button" id="emptyNewCardBtn">新建卡牌</button>
+              <button class="btn btn-outline" type="button" id="emptyResetFilterBtn" hidden>清除筛选</button>
             </div>
           </div>
         </div>
@@ -502,20 +542,23 @@
         <section>
           <h3>三步做一张卡</h3>
           <ol class="help-steps">
-            <li><span>1</span><p><strong>选等级、填角色：</strong>选择 SR / SSR / UR 模板，输入姓名、编号、种类与属性。</p></li>
+            <li><span>1</span><p><strong>选模板、填角色：</strong>选择「原版模板」或「全幅模板」，再选 SR / SSR / UR 等级，输入姓名、编号、种类与属性。</p></li>
             <li><span>2</span><p><strong>上传透明底立绘：</strong>在卡面上拖动图片调整位置，滚轮或双指缩放。默认 50% 宽度叠加，透明背景 PNG 效果最佳。</p></li>
             <li><span>3</span><p><strong>导出多种格式：</strong>支持 PNG / JPEG / WebP / SVG。原图 886×1181 适合打印与收藏，缩略图 443×591 适合桌游模拟器与社交平台；SVG 的文字是矢量，底图与徽记内嵌为位图。</p></li>
           </ol>
         </section>
         <section>
-          <h3>组别与编号</h3>
-          <p>在「角色信息」中选择卡面组别「进攻组」或「防御组」。卡面左上方会显示组名，右上角显示卡牌编号，和参考卡图保持一致。</p>
+          <h3>模板与组别</h3>
+          <p><strong>原版模板</strong>保留完整白色卡头、稀有度徽记、组别和姓名；<strong>全幅模板</strong>让卡图铺满整张卡，只在顶部保留姓名和编号。</p>
+          <p>全幅模板会优先把不透明立绘（JPG 或有背景 PNG）铺满卡面；使用透明立绘时，会以当前稀有度主题色作为背景。模板可以逐张卡切换，并会自动保存。</p>
+          <p>在「角色信息」中选择卡面组别「进攻组」或「防御组」；原版模板会在卡面左上方显示组名，右上角显示卡牌编号。</p>
         </section>
         <section>
           <h3>卡库分类与整库导出</h3>
           <p>在「我的卡牌」里点「＋ 新建库」创建多个卡库，例如「崩坏」「三国」「联机卡组」。卡片右上角的文件夹按钮可以把卡牌移动到其他库；编辑页的「所属卡库」也可以直接切换。</p>
           <p>选中某个库后，点「导出本库 PNG」，选择文件夹，即可把库内所有卡牌一次性导出为 886×1181 原图 PNG。选「全部卡牌」时可以导出整个卡库。</p>
           <p>删除库不会删除卡牌，库内卡牌会自动转移到另一个库。</p>
+          <p>卡库顶部可以按<strong>姓名、编号、种类或技能</strong>搜索，也可以按<strong>组别</strong>和<strong>稀有度</strong>筛选。筛选后「导出筛选 PNG」只导出当前结果。</p>
         </section>
         <section>
           <h3>安装到手机和电脑</h3>
