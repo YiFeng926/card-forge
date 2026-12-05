@@ -1320,9 +1320,28 @@ function libraryTileHTML(card) {
   `;
 }
 
+function cardNumberSortValue(card) {
+  const match = String(card.number || '').match(/(\d+)(?!.*\d)/);
+  return match ? Number(match[1]) : Number.MAX_SAFE_INTEGER;
+}
+
+function compareCardsByNumber(a, b) {
+  const aValue = cardNumberSortValue(a);
+  const bValue = cardNumberSortValue(b);
+  if (aValue !== bValue) return aValue - bValue;
+  const aNumber = String(a.number || '');
+  const bNumber = String(b.number || '');
+  if (aNumber !== bNumber) {
+    return aNumber.localeCompare(bNumber, 'zh-CN', { numeric: true });
+  }
+  return String(a.name || '').localeCompare(String(b.name || ''), 'zh-CN');
+}
+
 function activeLibraryCards(cards = state.libraryCards) {
-  if (state.activeLibraryId === 'all') return cards;
-  return cards.filter((card) => card.libraryId === state.activeLibraryId);
+  const list = state.activeLibraryId === 'all'
+    ? [...cards]
+    : cards.filter((card) => card.libraryId === state.activeLibraryId);
+  return list.sort(compareCardsByNumber);
 }
 
 function hasLibraryFilters() {
@@ -1519,8 +1538,8 @@ function renderLibraryFilters(cards) {
   $('#activeLibraryMeta').textContent = hasLibraryFilters()
     ? `筛选结果 ${visibleCount} / ${activeCount} 张 · 按组别、稀有度或关键词`
     : current
-      ? `${activeCount} 张卡牌 · 属于本机卡库`
-      : `${cards.length} 张卡牌 · 按卡库分类管理`;
+      ? `${activeCount} 张卡牌 · 按编号升序`
+      : `${cards.length} 张卡牌 · 按编号升序`;
   $('#renameLibraryBtn').hidden = !current;
   $('#deleteLibraryBtn').hidden = !current;
   const exportButton = $('#exportLibraryBtn');
