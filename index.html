@@ -79,6 +79,19 @@
           </div>
         </div>
 
+        <div class="card-navigator" id="cardNavigator" aria-label="本卡库卡牌切换">
+          <button class="card-nav-btn" type="button" id="prevCardBtn" aria-label="上一张卡牌" title="上一张卡牌（Alt+←）" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <div class="card-nav-copy">
+            <strong id="cardNavPosition">— / —</strong>
+            <small>本卡库 · 按编号</small>
+          </div>
+          <button class="card-nav-btn" type="button" id="nextCardBtn" aria-label="下一张卡牌" title="下一张卡牌（Alt+→）" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </div>
+
         <div class="preview-actions">
           <button class="btn btn-primary btn-lg" type="button" id="exportBtn">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v10m0 0 4-4m-4 4-4-4M5 18.5h14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -546,6 +559,10 @@
             <li><span>2</span><p><strong>上传透明底立绘：</strong>在卡面上拖动图片调整位置，滚轮或双指缩放。默认 50% 宽度叠加，透明背景 PNG 效果最佳。</p></li>
             <li><span>3</span><p><strong>导出多种格式：</strong>支持 PNG / JPEG / WebP / SVG。原图 886×1181 适合打印与收藏，缩略图 443×591 适合桌游模拟器与社交平台；SVG 的文字是矢量，底图与徽记内嵌为位图。</p></li>
           </ol>
+        </section>
+        <section>
+          <h3>快速切换同库卡牌</h3>
+          <p>预览卡面下方的左右箭头可以切换到<strong>当前卡库</strong>的上一张或下一张，顺序与卡库默认排序一致，按编号从小到大。也可以用 <strong>Alt + ← / →</strong> 快捷键切换。</p>
         </section>
         <section>
           <h3>模板与组别</h3>

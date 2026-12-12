@@ -51,7 +51,8 @@ def main() -> None:
             code += """
 
 const db = {
-  saveCard, getCard, getAllCards, deleteCard, countCards,
+  saveCard, getCard, getAllCards, getCardSummaries, deleteCard, countCards,
+  saveLibrary, getLibrary, getAllLibraries, deleteLibrary,
   setMeta, getMeta, estimateStorage, requestPersistence,
 };
 """

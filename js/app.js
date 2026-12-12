@@ -113,6 +113,12 @@ const state = {
   libraryQuery: '',
   libraryGroupFilter: 'all',
   libraryLevelFilter: 'all',
+  cardIndexCache: null,
+  cardIndexPromise: null,
+  cardNavList: [],
+  cardNavPosition: -1,
+  cardNavBusy: false,
+  cardNavToken: 0,
   editingLibraryId: null,
   libraryEditorMode: 'create',
   pendingMoveCardId: null,
@@ -926,6 +932,8 @@ async function saveNow({ quiet = false } = {}) {
       updateLibraryCount();
       db.requestPersistence().catch(() => {});
     }
+    updateCardIndexEntry(state.card);
+    refreshCardNavigator();
     if (!quiet) showToast('已保存到本机卡库');
   } catch (error) {
     console.error(error);
@@ -975,6 +983,7 @@ async function initializeCard() {
     if (loadedFromStorage) updateLibraryCount();
     else await saveNow({ quiet: true });
   }
+  refreshCardNavigator();
 }
 
 /* ------------------------------------------------------------------ */
@@ -1344,6 +1353,110 @@ function activeLibraryCards(cards = state.libraryCards) {
   return list.sort(compareCardsByNumber);
 }
 
+async function loadCardIndex(force = false) {
+  if (!force && state.cardIndexCache) return state.cardIndexCache;
+  if (!force && state.cardIndexPromise) return state.cardIndexPromise;
+  const promise = db.getCardSummaries()
+    .then((summaries) => {
+      state.cardIndexCache = summaries;
+      return summaries;
+    })
+    .finally(() => {
+      if (state.cardIndexPromise === promise) state.cardIndexPromise = null;
+    });
+  state.cardIndexPromise = promise;
+  return promise;
+}
+
+function invalidateCardIndex() {
+  state.cardIndexCache = null;
+  state.cardIndexPromise = null;
+}
+
+function updateCardIndexEntry(card) {
+  if (!state.cardIndexCache || !card) return;
+  const summary = {
+    id: card.id,
+    name: card.name,
+    number: card.number,
+    level: card.level,
+    group: card.group,
+    libraryId: card.libraryId,
+    updatedAt: card.updatedAt,
+  };
+  const index = state.cardIndexCache.findIndex((item) => item.id === card.id);
+  if (index >= 0) state.cardIndexCache[index] = summary;
+  else state.cardIndexCache.push(summary);
+}
+
+function updateCardNavigatorUI() {
+  const position = $('#cardNavPosition');
+  const previous = $('#prevCardBtn');
+  const next = $('#nextCardBtn');
+  const list = state.cardNavList;
+  const index = state.cardNavPosition;
+  if (position) {
+    position.textContent = index >= 0 && list.length
+      ? `${index + 1} / ${list.length}`
+      : `— / ${list.length || 0}`;
+  }
+  if (previous) previous.disabled = state.cardNavBusy || index <= 0;
+  if (next) next.disabled = state.cardNavBusy || index < 0 || index >= list.length - 1;
+}
+
+async function refreshCardNavigator() {
+  const card = state.card;
+  if (!card) {
+    state.cardNavList = [];
+    state.cardNavPosition = -1;
+    updateCardNavigatorUI();
+    return;
+  }
+  const token = ++state.cardNavToken;
+  let index = state.cardIndexCache;
+  if (!index) {
+    try {
+      index = await loadCardIndex();
+    } catch (error) {
+      console.error(error);
+      return;
+    }
+  }
+  if (token !== state.cardNavToken || state.card?.id !== card.id) return;
+  let list = index.filter((item) => item.libraryId === card.libraryId).sort(compareCardsByNumber);
+  let position = list.findIndex((item) => item.id === card.id);
+  if (position < 0) {
+    try {
+      index = await loadCardIndex(true);
+      if (token !== state.cardNavToken) return;
+      list = index.filter((item) => item.libraryId === card.libraryId).sort(compareCardsByNumber);
+      position = list.findIndex((item) => item.id === card.id);
+    } catch (error) {
+      console.error(error);
+    }
+  }
+  state.cardNavList = list;
+  state.cardNavPosition = position;
+  updateCardNavigatorUI();
+}
+
+async function navigateCard(step) {
+  if (!state.card || state.cardNavBusy) return;
+  if (!state.cardNavList.length || state.cardNavPosition < 0) {
+    await refreshCardNavigator();
+  }
+  const target = state.cardNavList[state.cardNavPosition + step];
+  if (!target) return;
+  state.cardNavBusy = true;
+  updateCardNavigatorUI();
+  try {
+    await loadCardAndEdit(target.id, { quiet: true, scroll: false });
+  } finally {
+    state.cardNavBusy = false;
+    await refreshCardNavigator();
+  }
+}
+
 function hasLibraryFilters() {
   return Boolean(
     String(state.libraryQuery || '').trim()
@@ -1578,6 +1691,7 @@ async function openLibrary() {
     state.activeLibraryId = 'all';
   }
   state.libraryCards = cards;
+  invalidateCardIndex();
   updateLibraryCount(cards.length);
   renderLibraryFilters(cards);
   renderLibrary(cards);
@@ -1678,11 +1792,13 @@ async function updateStorageFooter() {
 async function refreshLibraryView() {
   const cards = await db.getAllCards();
   state.libraryCards = cards;
+  invalidateCardIndex();
   updateLibraryCount(cards.length);
   if (!$('#libraryModal').hidden) {
     renderLibraryFilters(cards);
     renderLibrary(cards);
   }
+  refreshCardNavigator();
 }
 
 function openLibraryEditor(mode, library = null) {
@@ -1845,7 +1961,7 @@ async function moveCardToLibrary(cardId, libraryId, { closeEditor = true } = {})
   }
 }
 
-async function loadCardAndEdit(id) {
+async function loadCardAndEdit(id, { quiet = false, scroll = true } = {}) {
   await saveNow({ quiet: true });
   const card = await loadCardById(id);
   if (!card) {
@@ -1865,8 +1981,9 @@ async function loadCardAndEdit(id) {
   syncAll();
   closeModal('libraryModal');
   closeModal('confirmModal');
-  window.scrollTo({ top: 0, behavior: 'smooth' });
-  showToast('已打开这张卡牌');
+  if (scroll) window.scrollTo({ top: 0, behavior: 'smooth' });
+  if (!quiet) showToast('已打开这张卡牌');
+  refreshCardNavigator();
 }
 
 async function newBlankCard() {
@@ -1888,11 +2005,13 @@ async function newBlankCard() {
     }
   }
   syncAll();
+  invalidateCardIndex();
   closeModal('libraryModal');
   closeModal('confirmModal');
   window.scrollTo({ top: 0, behavior: 'smooth' });
   $('#fieldName')?.focus();
   showToast('已新建空白卡牌');
+  refreshCardNavigator();
 }
 
 async function duplicateCard(id) {
@@ -2173,6 +2292,8 @@ function bindEditorEvents() {
     } else if (event.target.id === 'fieldLibrary') {
       state.card.libraryId = event.target.value;
       markChanged();
+      invalidateCardIndex();
+      refreshCardNavigator();
       const library = libraryById(state.card.libraryId);
       if (library) showToast(`卡牌已归入「${library.name}」`);
     } else if (event.target.id === 'fieldGroup') {
@@ -2269,6 +2390,8 @@ function bindEditorEvents() {
   $('#exportBtn').addEventListener('click', openExportModal);
   $('#mobileExportBtn').addEventListener('click', openExportModal);
   $('#focusPreviewBtn').addEventListener('click', openZoom);
+  $('#prevCardBtn')?.addEventListener('click', () => navigateCard(-1));
+  $('#nextCardBtn')?.addEventListener('click', () => navigateCard(1));
 
   $('#libraryBtn').addEventListener('click', openLibrary);
   $('#mobileLibraryBtn').addEventListener('click', openLibrary);
@@ -2390,6 +2513,13 @@ function bindEditorEvents() {
 
   document.addEventListener('keydown', (event) => {
     const meta = event.ctrlKey || event.metaKey;
+    if (event.altKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+      const activeTag = document.activeElement?.tagName;
+      if (state.modalStack.length || /^(INPUT|TEXTAREA|SELECT)$/.test(activeTag || '')) return;
+      event.preventDefault();
+      navigateCard(event.key === 'ArrowLeft' ? -1 : 1);
+      return;
+    }
     if (meta && event.key.toLowerCase() === 's') {
       event.preventDefault();
       saveNow();

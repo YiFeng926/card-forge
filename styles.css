@@ -519,6 +519,67 @@ canvas {
   transition: opacity 0.25s ease;
 }
 
+.card-navigator {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 13px;
+}
+
+.card-nav-btn {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.035);
+  color: #cbd5e1;
+  transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease, opacity 0.16s ease;
+}
+
+.card-nav-btn svg {
+  width: 18px;
+  height: 18px;
+}
+
+.card-nav-btn:hover:not(:disabled) {
+  border-color: rgba(94, 234, 212, 0.45);
+  background: rgba(45, 212, 191, 0.08);
+  color: #5eead4;
+}
+
+.card-nav-btn:disabled {
+  cursor: default;
+  opacity: 0.3;
+}
+
+.card-nav-copy {
+  min-width: 104px;
+  text-align: center;
+  line-height: 1.2;
+}
+
+.card-nav-copy strong {
+  display: block;
+  color: #e5edf7;
+  font-size: 12px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.03em;
+}
+
+.card-nav-copy small {
+  display: block;
+  margin-top: 3px;
+  color: #667386;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
 .preview-actions {
   display: grid;
   grid-template-columns: 1fr auto;

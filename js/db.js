@@ -71,6 +71,34 @@ export async function getAllCards() {
   return (cards || []).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
 }
 
+export async function getCardSummaries() {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(CARD_STORE, 'readonly');
+    const request = transaction.objectStore(CARD_STORE).openCursor();
+    const summaries = [];
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) {
+        resolve(summaries);
+        return;
+      }
+      const value = cursor.value || {};
+      summaries.push({
+        id: value.id,
+        name: value.name,
+        number: value.number,
+        level: value.level,
+        group: value.group,
+        libraryId: value.libraryId,
+        updatedAt: value.updatedAt,
+      });
+      cursor.continue();
+    };
+    request.onerror = () => reject(request.error || new Error('Failed to list cards'));
+  });
+}
+
 export async function deleteCard(id) {
   await runTransaction(CARD_STORE, 'readwrite', (store) => store.delete(id));
 }
