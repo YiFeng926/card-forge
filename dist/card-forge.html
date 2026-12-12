@@ -539,6 +539,67 @@ canvas {
   transition: opacity 0.25s ease;
 }
 
+.card-navigator {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 13px;
+}
+
+.card-nav-btn {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.035);
+  color: #cbd5e1;
+  transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease, opacity 0.16s ease;
+}
+
+.card-nav-btn svg {
+  width: 18px;
+  height: 18px;
+}
+
+.card-nav-btn:hover:not(:disabled) {
+  border-color: rgba(94, 234, 212, 0.45);
+  background: rgba(45, 212, 191, 0.08);
+  color: #5eead4;
+}
+
+.card-nav-btn:disabled {
+  cursor: default;
+  opacity: 0.3;
+}
+
+.card-nav-copy {
+  min-width: 104px;
+  text-align: center;
+  line-height: 1.2;
+}
+
+.card-nav-copy strong {
+  display: block;
+  color: #e5edf7;
+  font-size: 12px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.03em;
+}
+
+.card-nav-copy small {
+  display: block;
+  margin-top: 3px;
+  color: #667386;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
 .preview-actions {
   display: grid;
   grid-template-columns: 1fr auto;
@@ -3392,6 +3453,19 @@ input[type="range"]::-moz-range-thumb {
           </div>
         </div>
 
+        <div class="card-navigator" id="cardNavigator" aria-label="本卡库卡牌切换">
+          <button class="card-nav-btn" type="button" id="prevCardBtn" aria-label="上一张卡牌" title="上一张卡牌（Alt+←）" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <div class="card-nav-copy">
+            <strong id="cardNavPosition">— / —</strong>
+            <small>本卡库 · 按编号</small>
+          </div>
+          <button class="card-nav-btn" type="button" id="nextCardBtn" aria-label="下一张卡牌" title="下一张卡牌（Alt+→）" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </div>
+
         <div class="preview-actions">
           <button class="btn btn-primary btn-lg" type="button" id="exportBtn">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v10m0 0 4-4m-4 4-4-4M5 18.5h14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -3861,6 +3935,10 @@ input[type="range"]::-moz-range-thumb {
           </ol>
         </section>
         <section>
+          <h3>快速切换同库卡牌</h3>
+          <p>预览卡面下方的左右箭头可以切换到<strong>当前卡库</strong>的上一张或下一张，顺序与卡库默认排序一致，按编号从小到大。也可以用 <strong>Alt + ← / →</strong> 快捷键切换。</p>
+        </section>
+        <section>
           <h3>模板与组别</h3>
           <p><strong>原版模板</strong>保留完整白色卡头、稀有度徽记、组别和姓名；<strong>全幅模板</strong>让卡图铺满整张卡，只在顶部保留姓名和编号。</p>
           <p>全幅模板会优先把不透明立绘（JPG 或有背景 PNG）铺满卡面；使用透明立绘时，会以当前稀有度主题色作为背景。模板可以逐张卡切换，并会自动保存。</p>
@@ -4116,6 +4194,34 @@ async function getAllCards() {
   return (cards || []).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
 }
 
+async function getCardSummaries() {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(CARD_STORE, 'readonly');
+    const request = transaction.objectStore(CARD_STORE).openCursor();
+    const summaries = [];
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) {
+        resolve(summaries);
+        return;
+      }
+      const value = cursor.value || {};
+      summaries.push({
+        id: value.id,
+        name: value.name,
+        number: value.number,
+        level: value.level,
+        group: value.group,
+        libraryId: value.libraryId,
+        updatedAt: value.updatedAt,
+      });
+      cursor.continue();
+    };
+    request.onerror = () => reject(request.error || new Error('Failed to list cards'));
+  });
+}
+
 async function deleteCard(id) {
   await runTransaction(CARD_STORE, 'readwrite', (store) => store.delete(id));
 }
@@ -4172,7 +4278,8 @@ async function requestPersistence() {
 
 
 const db = {
-  saveCard, getCard, getAllCards, deleteCard, countCards,
+  saveCard, getCard, getAllCards, getCardSummaries, deleteCard, countCards,
+  saveLibrary, getLibrary, getAllLibraries, deleteLibrary,
   setMeta, getMeta, estimateStorage, requestPersistence,
 };
 
@@ -5330,6 +5437,12 @@ const state = {
   libraryQuery: '',
   libraryGroupFilter: 'all',
   libraryLevelFilter: 'all',
+  cardIndexCache: null,
+  cardIndexPromise: null,
+  cardNavList: [],
+  cardNavPosition: -1,
+  cardNavBusy: false,
+  cardNavToken: 0,
   editingLibraryId: null,
   libraryEditorMode: 'create',
   pendingMoveCardId: null,
@@ -6143,6 +6256,8 @@ async function saveNow({ quiet = false } = {}) {
       updateLibraryCount();
       db.requestPersistence().catch(() => {});
     }
+    updateCardIndexEntry(state.card);
+    refreshCardNavigator();
     if (!quiet) showToast('已保存到本机卡库');
   } catch (error) {
     console.error(error);
@@ -6192,6 +6307,7 @@ async function initializeCard() {
     if (loadedFromStorage) updateLibraryCount();
     else await saveNow({ quiet: true });
   }
+  refreshCardNavigator();
 }
 
 /* ------------------------------------------------------------------ */
@@ -6561,6 +6677,110 @@ function activeLibraryCards(cards = state.libraryCards) {
   return list.sort(compareCardsByNumber);
 }
 
+async function loadCardIndex(force = false) {
+  if (!force && state.cardIndexCache) return state.cardIndexCache;
+  if (!force && state.cardIndexPromise) return state.cardIndexPromise;
+  const promise = db.getCardSummaries()
+    .then((summaries) => {
+      state.cardIndexCache = summaries;
+      return summaries;
+    })
+    .finally(() => {
+      if (state.cardIndexPromise === promise) state.cardIndexPromise = null;
+    });
+  state.cardIndexPromise = promise;
+  return promise;
+}
+
+function invalidateCardIndex() {
+  state.cardIndexCache = null;
+  state.cardIndexPromise = null;
+}
+
+function updateCardIndexEntry(card) {
+  if (!state.cardIndexCache || !card) return;
+  const summary = {
+    id: card.id,
+    name: card.name,
+    number: card.number,
+    level: card.level,
+    group: card.group,
+    libraryId: card.libraryId,
+    updatedAt: card.updatedAt,
+  };
+  const index = state.cardIndexCache.findIndex((item) => item.id === card.id);
+  if (index >= 0) state.cardIndexCache[index] = summary;
+  else state.cardIndexCache.push(summary);
+}
+
+function updateCardNavigatorUI() {
+  const position = $('#cardNavPosition');
+  const previous = $('#prevCardBtn');
+  const next = $('#nextCardBtn');
+  const list = state.cardNavList;
+  const index = state.cardNavPosition;
+  if (position) {
+    position.textContent = index >= 0 && list.length
+      ? `${index + 1} / ${list.length}`
+      : `— / ${list.length || 0}`;
+  }
+  if (previous) previous.disabled = state.cardNavBusy || index <= 0;
+  if (next) next.disabled = state.cardNavBusy || index < 0 || index >= list.length - 1;
+}
+
+async function refreshCardNavigator() {
+  const card = state.card;
+  if (!card) {
+    state.cardNavList = [];
+    state.cardNavPosition = -1;
+    updateCardNavigatorUI();
+    return;
+  }
+  const token = ++state.cardNavToken;
+  let index = state.cardIndexCache;
+  if (!index) {
+    try {
+      index = await loadCardIndex();
+    } catch (error) {
+      console.error(error);
+      return;
+    }
+  }
+  if (token !== state.cardNavToken || state.card?.id !== card.id) return;
+  let list = index.filter((item) => item.libraryId === card.libraryId).sort(compareCardsByNumber);
+  let position = list.findIndex((item) => item.id === card.id);
+  if (position < 0) {
+    try {
+      index = await loadCardIndex(true);
+      if (token !== state.cardNavToken) return;
+      list = index.filter((item) => item.libraryId === card.libraryId).sort(compareCardsByNumber);
+      position = list.findIndex((item) => item.id === card.id);
+    } catch (error) {
+      console.error(error);
+    }
+  }
+  state.cardNavList = list;
+  state.cardNavPosition = position;
+  updateCardNavigatorUI();
+}
+
+async function navigateCard(step) {
+  if (!state.card || state.cardNavBusy) return;
+  if (!state.cardNavList.length || state.cardNavPosition < 0) {
+    await refreshCardNavigator();
+  }
+  const target = state.cardNavList[state.cardNavPosition + step];
+  if (!target) return;
+  state.cardNavBusy = true;
+  updateCardNavigatorUI();
+  try {
+    await loadCardAndEdit(target.id, { quiet: true, scroll: false });
+  } finally {
+    state.cardNavBusy = false;
+    await refreshCardNavigator();
+  }
+}
+
 function hasLibraryFilters() {
   return Boolean(
     String(state.libraryQuery || '').trim()
@@ -6795,6 +7015,7 @@ async function openLibrary() {
     state.activeLibraryId = 'all';
   }
   state.libraryCards = cards;
+  invalidateCardIndex();
   updateLibraryCount(cards.length);
   renderLibraryFilters(cards);
   renderLibrary(cards);
@@ -6895,11 +7116,13 @@ async function updateStorageFooter() {
 async function refreshLibraryView() {
   const cards = await db.getAllCards();
   state.libraryCards = cards;
+  invalidateCardIndex();
   updateLibraryCount(cards.length);
   if (!$('#libraryModal').hidden) {
     renderLibraryFilters(cards);
     renderLibrary(cards);
   }
+  refreshCardNavigator();
 }
 
 function openLibraryEditor(mode, library = null) {
@@ -7062,7 +7285,7 @@ async function moveCardToLibrary(cardId, libraryId, { closeEditor = true } = {})
   }
 }
 
-async function loadCardAndEdit(id) {
+async function loadCardAndEdit(id, { quiet = false, scroll = true } = {}) {
   await saveNow({ quiet: true });
   const card = await loadCardById(id);
   if (!card) {
@@ -7082,8 +7305,9 @@ async function loadCardAndEdit(id) {
   syncAll();
   closeModal('libraryModal');
   closeModal('confirmModal');
-  window.scrollTo({ top: 0, behavior: 'smooth' });
-  showToast('已打开这张卡牌');
+  if (scroll) window.scrollTo({ top: 0, behavior: 'smooth' });
+  if (!quiet) showToast('已打开这张卡牌');
+  refreshCardNavigator();
 }
 
 async function newBlankCard() {
@@ -7105,11 +7329,13 @@ async function newBlankCard() {
     }
   }
   syncAll();
+  invalidateCardIndex();
   closeModal('libraryModal');
   closeModal('confirmModal');
   window.scrollTo({ top: 0, behavior: 'smooth' });
   $('#fieldName')?.focus();
   showToast('已新建空白卡牌');
+  refreshCardNavigator();
 }
 
 async function duplicateCard(id) {
@@ -7390,6 +7616,8 @@ function bindEditorEvents() {
     } else if (event.target.id === 'fieldLibrary') {
       state.card.libraryId = event.target.value;
       markChanged();
+      invalidateCardIndex();
+      refreshCardNavigator();
       const library = libraryById(state.card.libraryId);
       if (library) showToast(`卡牌已归入「${library.name}」`);
     } else if (event.target.id === 'fieldGroup') {
@@ -7486,6 +7714,8 @@ function bindEditorEvents() {
   $('#exportBtn').addEventListener('click', openExportModal);
   $('#mobileExportBtn').addEventListener('click', openExportModal);
   $('#focusPreviewBtn').addEventListener('click', openZoom);
+  $('#prevCardBtn')?.addEventListener('click', () => navigateCard(-1));
+  $('#nextCardBtn')?.addEventListener('click', () => navigateCard(1));
 
   $('#libraryBtn').addEventListener('click', openLibrary);
   $('#mobileLibraryBtn').addEventListener('click', openLibrary);
@@ -7607,6 +7837,13 @@ function bindEditorEvents() {
 
   document.addEventListener('keydown', (event) => {
     const meta = event.ctrlKey || event.metaKey;
+    if (event.altKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+      const activeTag = document.activeElement?.tagName;
+      if (state.modalStack.length || /^(INPUT|TEXTAREA|SELECT)$/.test(activeTag || '')) return;
+      event.preventDefault();
+      navigateCard(event.key === 'ArrowLeft' ? -1 : 1);
+      return;
+    }
     if (meta && event.key.toLowerCase() === 's') {
       event.preventDefault();
       saveNow();
