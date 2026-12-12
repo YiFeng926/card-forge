@@ -38,7 +38,8 @@ const SKILL_LIMIT = 2;
 const DESCRIPTION_WARN_LENGTH = 86;
 const DESCRIPTION_LIMIT = 400;
 const LIBRARY_NAME_LIMIT = 24;
-const CARD_RENDER_VERSION = 4;
+const CARD_RENDER_VERSION = 5;
+const EQUIPMENT_CLASSES = ['武器', '防具', '坐骑', '宝物'];
 
 const EXPORT_FORMATS = {
   png: {
@@ -158,22 +159,77 @@ function normalizeSkill(raw = {}) {
   };
 }
 
+function normalizeEquipment(raw = {}) {
+  return {
+    name: String(raw.name || '').slice(0, 16),
+    number: String(raw.number || '').slice(0, 14),
+    className: EQUIPMENT_CLASSES.includes(raw.className) ? raw.className : '武器',
+    type: String(raw.type || '').slice(0, 4),
+    range: clamp(Number.isFinite(Number(raw.range)) ? Number(raw.range) : 3, 0, 9),
+    durability: clamp(Number.isFinite(Number(raw.durability)) ? Number(raw.durability) : 2, 0, 9),
+    flavor: String(raw.flavor || '').slice(0, 24),
+    effect: String(raw.effect || '').slice(0, 160),
+    seal: String(raw.seal || '').slice(0, 1),
+  };
+}
+
+function isEquipmentCard(card) {
+  return card?.template === 'equipment';
+}
+
+function equipmentOf(card) {
+  return card?.equipment && typeof card.equipment === 'object'
+    ? card.equipment
+    : normalizeEquipment();
+}
+
+function cardDisplayName(card) {
+  if (isEquipmentCard(card)) return equipmentOf(card).name || '未命名装备';
+  return card?.name || '未命名角色';
+}
+
+function cardDisplayNumber(card) {
+  if (isEquipmentCard(card)) return equipmentOf(card).number || '';
+  return card?.number || '';
+}
+
+function cardDisplayCategory(card) {
+  if (isEquipmentCard(card)) {
+    const equipment = equipmentOf(card);
+    return [equipment.className, equipment.type].filter(Boolean).join(' · ') || '未分类';
+  }
+  return card?.category || '未分类';
+}
+
 function normalizeCard(raw = {}) {
   const now = Date.now();
   const level = THEMES[raw.level] ? raw.level : 'SR';
   const position = raw.portraitPosition || {};
+  const template = raw.template === 'fullart'
+    ? 'fullart'
+    : raw.template === 'equipment'
+      ? 'equipment'
+      : 'classic';
+  const equipment = normalizeEquipment(raw.equipment || {});
+  if (template === 'equipment') {
+    // Migrate cards created before the dedicated equipment fields existed.
+    if (!equipment.name && raw.name) equipment.name = String(raw.name).slice(0, 16);
+    if (!equipment.number && raw.number) equipment.number = String(raw.number).slice(0, 14);
+    if (!equipment.type && raw.category) equipment.type = String(raw.category).slice(0, 4);
+  }
   return {
     id: raw.id || uid(),
     name: String(raw.name || '').slice(0, 16),
     number: String(raw.number || '').slice(0, 14),
     level,
-    template: raw.template === 'fullart' ? 'fullart' : 'classic',
-    group: inferCardGroup(raw),
+    template,
+    group: template === 'equipment' ? equipment.className : inferCardGroup(raw),
     category: String(raw.category || '').slice(0, 4),
     hp: clamp(Number.isFinite(Number(raw.hp)) ? Number(raw.hp) : 0, 0, 9),
     atk: clamp(Number.isFinite(Number(raw.atk)) ? Number(raw.atk) : 0, 0, 9),
     skills: Array.isArray(raw.skills) ? raw.skills.slice(0, SKILL_LIMIT).map(normalizeSkill) : [],
     ultimate: raw.ultimate ? normalizeSkill(raw.ultimate) : null,
+    equipment,
     libraryId: raw.libraryId ? String(raw.libraryId) : null,
     portrait: typeof raw.portrait === 'string' && raw.portrait ? raw.portrait : null,
     portraitPosition: {
@@ -200,6 +256,7 @@ function createBlankCard(libraryId = null) {
     atk: 0,
     skills: [],
     ultimate: null,
+    equipment: normalizeEquipment({ className: '武器', type: '剑', range: 3, durability: 2, seal: '剑' }),
     libraryId: libraryId || defaultLibraryId(),
     portrait: null,
     portraitPosition: { x: 50, y: 50 },
@@ -263,7 +320,17 @@ async function initializeLibraries() {
       card.libraryId = fallback.id;
       changed = true;
     }
-    if (card.group !== '进攻组' && card.group !== '防御组') {
+    if (card.template === 'equipment') {
+      const className = EQUIPMENT_CLASSES.includes(card.group)
+        ? card.group
+        : EQUIPMENT_CLASSES.includes(card.equipment?.className)
+          ? card.equipment.className
+          : '武器';
+      if (card.group !== className) {
+        card.group = className;
+        changed = true;
+      }
+    } else if (card.group !== '进攻组' && card.group !== '防御组') {
       card.group = inferCardGroup(card);
       changed = true;
     }
@@ -306,7 +373,11 @@ function renderPreviewNow() {
   renderCard(previewCanvas, state.card, { scale: PREVIEW_SCALE });
   if (cardStage) {
     cardStage.dataset.level = state.card.level;
-    cardStage.dataset.template = state.card.template === 'fullart' ? 'fullart' : 'classic';
+    cardStage.dataset.template = state.card.template === 'fullart'
+      ? 'fullart'
+      : state.card.template === 'equipment'
+        ? 'equipment'
+        : 'classic';
   }
 }
 
@@ -379,13 +450,82 @@ function updateLevelButtons() {
 }
 
 function updateTemplateButtons() {
-  const template = state.card?.template === 'fullart' ? 'fullart' : 'classic';
+  const template = state.card?.template === 'fullart'
+    ? 'fullart'
+    : state.card?.template === 'equipment'
+      ? 'equipment'
+      : 'classic';
   $$('.template-option').forEach((button) => {
     const active = button.dataset.template === template;
     button.classList.toggle('is-active', active);
     button.setAttribute('aria-checked', String(active));
   });
   if (cardStage) cardStage.dataset.template = template;
+  updateTemplateUI();
+}
+
+function updateEquipmentCounts() {
+  if (!state.card) return;
+  const equipment = equipmentOf(state.card);
+  const nameCount = $('#equipNameCount');
+  const numberCount = $('#equipNumberCount');
+  const flavorCount = $('#equipFlavorCount');
+  const effectCount = $('#equipEffectCount');
+  if (nameCount) nameCount.textContent = `${Array.from(equipment.name).length}/16`;
+  if (numberCount) numberCount.textContent = `${Array.from(equipment.number).length}/14`;
+  if (flavorCount) flavorCount.textContent = `${Array.from(equipment.flavor).length}/24`;
+  if (effectCount) effectCount.textContent = `${Array.from(equipment.effect).length}/160`;
+}
+
+function syncEquipmentForm() {
+  if (!state.card) return;
+  const equipment = equipmentOf(state.card);
+  setInputValue($('#fieldEquipName'), equipment.name);
+  setInputValue($('#fieldEquipNumber'), equipment.number);
+  setInputValue($('#fieldEquipClass'), equipment.className);
+  setInputValue($('#fieldEquipType'), equipment.type);
+  setInputValue($('#fieldEquipRange'), equipment.range);
+  setInputValue($('#fieldEquipDurability'), equipment.durability);
+  setInputValue($('#fieldEquipFlavor'), equipment.flavor);
+  setInputValue($('#fieldEquipEffect'), equipment.effect);
+  setInputValue($('#fieldEquipSeal'), equipment.seal);
+  updateEquipmentCounts();
+}
+
+function updateTemplateUI() {
+  const equipmentMode = isEquipmentCard(state.card);
+  document.body.classList.toggle('equipment-mode', equipmentMode);
+  const panelEquipment = $('#panelEquipment');
+  if (panelEquipment) panelEquipment.hidden = !equipmentMode;
+  ['panelIdentity', 'panelStats', 'panelSkills', 'panelUltimate'].forEach((id) => {
+    const panel = document.getElementById(id);
+    if (panel) panel.hidden = equipmentMode;
+  });
+
+  const artworkTitle = $('#artworkTitle');
+  const artworkHint = $('#artworkHint');
+  const portraitEmptyTitle = $('#portraitEmptyTitle');
+  const portraitEmptyHint = $('#portraitEmptyHint');
+  const portraitPreviewTip = $('#portraitPreviewTip');
+  const previewTipText = $('#previewTipText');
+  if (artworkTitle) artworkTitle.textContent = equipmentMode ? '装备卡图' : '人物立绘';
+  if (artworkHint) {
+    artworkHint.textContent = equipmentMode
+      ? '建议上传 3:4 竖图，自动铺满卡面；不需要抠透明底'
+      : '推荐透明背景 PNG；默认按卡面宽度 50% 叠加，可自由调整';
+  }
+  if (portraitEmptyTitle) portraitEmptyTitle.textContent = equipmentMode ? '点击上传装备卡图' : '点击上传立绘';
+  if (portraitEmptyHint) {
+    portraitEmptyHint.textContent = equipmentMode
+      ? '3:4 竖图效果最佳 · JPG / PNG / WebP'
+      : 'PNG 透明底 / JPG / WebP · 也可以拖入图片';
+  }
+  if (portraitPreviewTip) portraitPreviewTip.textContent = equipmentMode ? '自动铺满卡面' : '拖动卡面调整位置';
+  if (previewTipText) {
+    previewTipText.textContent = equipmentMode
+      ? '装备卡会把名称与效果排在左上题签；3:4 竖图自动铺满，所有内容只保存在本机。'
+      : '卡面 1:1 使用原站模板；透明背景 PNG 立绘效果最佳，所有内容自动保存在本机。';
+  }
 }
 
 function updateCategoryChips() {
@@ -397,18 +537,20 @@ function updateCategoryChips() {
 
 function syncPortraitUI() {
   const hasPortrait = Boolean(state.card.portrait);
+  const equipmentMode = isEquipmentCard(state.card);
   portraitEmpty.hidden = hasPortrait;
   portraitPreview.hidden = !hasPortrait;
   portraitControls.hidden = !hasPortrait;
-  cardStage.classList.toggle('has-portrait', hasPortrait);
+  cardStage.classList.toggle('has-portrait', hasPortrait && !equipmentMode);
+  cardStage.classList.toggle('is-equipment', equipmentMode);
   if (hasPortrait) {
     portraitThumb.src = state.card.portrait;
     portraitZoom.value = String(state.card.portraitScale);
     portraitZoomValue.textContent = `${Math.round(state.card.portraitScale * 100)}%`;
-    portraitDrop.setAttribute('aria-label', '更换人物立绘');
+    portraitDrop.setAttribute('aria-label', equipmentMode ? '更换装备卡图' : '更换人物立绘');
   } else {
     portraitThumb.removeAttribute('src');
-    portraitDrop.setAttribute('aria-label', '点击上传人物立绘');
+    portraitDrop.setAttribute('aria-label', equipmentMode ? '点击上传装备卡图' : '点击上传人物立绘');
   }
 }
 
@@ -446,6 +588,7 @@ function syncForm() {
   updateNameCount();
   updateLevelButtons();
   updateTemplateButtons();
+  syncEquipmentForm();
   updateCategoryChips();
   syncLibrarySelect();
   syncPortraitUI();
@@ -458,13 +601,20 @@ function syncForm() {
 
 function syncLibrarySelect() {
   const select = $('#fieldLibrary');
+  const equipmentSelect = $('#fieldEquipLibrary');
   if (!select || !state.card) return;
   ensureCardLibrary(state.card);
-  select.innerHTML = state.libraries.map((library) => (
+  const options = state.libraries.map((library) => (
     `<option value="${library.id}">${escapeHTML(library.name)}</option>`
   )).join('');
+  select.innerHTML = options;
   select.disabled = state.libraries.length === 0;
   select.value = state.card.libraryId || defaultLibraryId() || '';
+  if (equipmentSelect) {
+    equipmentSelect.innerHTML = options;
+    equipmentSelect.disabled = state.libraries.length === 0;
+    equipmentSelect.value = state.card.libraryId || defaultLibraryId() || '';
+  }
 }
 
 function syncAll() {
@@ -699,7 +849,7 @@ async function ingestPortraitFile(file) {
   }
 
   const previousPortrait = state.card.portrait;
-  showToast('正在处理立绘…');
+  showToast(isEquipmentCard(state.card) ? '正在处理卡图…' : '正在处理立绘…');
   try {
     const dataUrl = await compressPortrait(file);
     if (previousPortrait) invalidatePortrait(previousPortrait);
@@ -712,7 +862,9 @@ async function ingestPortraitFile(file) {
     syncPortraitUI();
     markChanged();
     revealPortraitHint();
-    showToast('立绘已上传，可在卡面上拖动取景');
+    showToast(isEquipmentCard(state.card)
+      ? '装备卡图已上传，自动铺满卡面'
+      : '立绘已上传，可在卡面上拖动取景');
   } catch (error) {
     console.error(error);
     showToast('图片处理失败，请换一张图片试试', 'error');
@@ -730,12 +882,14 @@ function removePortrait() {
     state.card.portraitScale = 0.5;
     syncPortraitUI();
     markChanged();
-    showToast('已移除立绘，恢复原版模板底图');
+    showToast(isEquipmentCard(state.card) ? '已移除装备卡图' : '已移除立绘，恢复原版模板底图');
   };
   askConfirm({
-    title: '移除人物立绘？',
-    message: '当前取景位置和缩放也会一并清除，可用「更换图片」重新上传。',
-    confirmLabel: '移除立绘',
+    title: isEquipmentCard(state.card) ? '移除装备卡图？' : '移除人物立绘？',
+    message: isEquipmentCard(state.card)
+      ? '卡面会恢复为装备卡默认背景，可重新上传 3:4 卡图。'
+      : '当前取景位置和缩放也会一并清除，可用「更换图片」重新上传。',
+    confirmLabel: isEquipmentCard(state.card) ? '移除卡图' : '移除立绘',
     onConfirm: remove,
   });
 }
@@ -752,6 +906,9 @@ function resetPortrait() {
 
 function revealPortraitHint() {
   portraitHint.hidden = false;
+  portraitHint.textContent = isEquipmentCard(state.card)
+    ? '卡图已铺满 · 可随时更换'
+    : '拖动立绘调整位置 · 滚轮或双指缩放';
   clearTimeout(hintTimer);
   hintTimer = setTimeout(() => {
     portraitHint.hidden = true;
@@ -785,7 +942,7 @@ function pointDistance(a, b) {
 
 function installCanvasGestures() {
   previewCanvas.addEventListener('pointerdown', (event) => {
-    if (!state.card?.portrait) return;
+    if (!state.card?.portrait || isEquipmentCard(state.card)) return;
     if (event.button !== undefined && event.button !== 0 && event.pointerType === 'mouse') return;
     event.preventDefault();
     previewCanvas.setPointerCapture?.(event.pointerId);
@@ -859,7 +1016,7 @@ function installCanvasGestures() {
   previewCanvas.addEventListener('lostpointercapture', endPointer);
 
   previewCanvas.addEventListener('wheel', (event) => {
-    if (!state.card?.portrait) return;
+    if (!state.card?.portrait || isEquipmentCard(state.card)) return;
     event.preventDefault();
     const delta = event.deltaY > 0 ? -0.05 : 0.05;
     const next = clamp(state.card.portraitScale + delta, 0.1, 2);
@@ -874,11 +1031,12 @@ function installCanvasGestures() {
   });
 
   previewCanvas.addEventListener('dblclick', () => {
+    if (isEquipmentCard(state.card)) return;
     if (state.card?.portrait) resetPortrait();
   });
 
   previewCanvas.addEventListener('keydown', (event) => {
-    if (!state.card?.portrait) return;
+    if (!state.card?.portrait || isEquipmentCard(state.card)) return;
     const step = event.shiftKey ? 6 : 2;
     let handled = true;
     if (event.key === 'ArrowLeft') {
@@ -1006,7 +1164,7 @@ function activeExportFormat() {
 }
 
 function exportFilename(extension = 'png', suffix = '') {
-  const name = sanitizeFilename(state.card?.name || '未命名角色');
+  const name = sanitizeFilename(cardDisplayName(state.card));
   const level = state.card?.level || 'SR';
   return `卡牌工坊-${name}-${level}${suffix}.${extension}`;
 }
@@ -1074,7 +1232,7 @@ async function openExportModal() {
   const thumbBtn = $('#downloadStdBtn');
   const shareBtn = $('#shareBtn');
   const copyBtn = $('#copyBtn');
-  const name = String(state.card.name || '').trim() || '未命名角色';
+  const name = cardDisplayName(state.card);
 
   state.exportBusy = false;
   state.exportOriginal = null;
@@ -1221,8 +1379,8 @@ async function shareExport() {
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
       await navigator.share({
         files: [file],
-        title: state.card.name || '我的卡牌',
-        text: '用卡牌工坊制作的角色卡牌',
+        title: cardDisplayName(state.card) || '我的卡牌',
+        text: '用卡牌工坊制作的卡牌',
       });
     } else {
       downloadBlob(blob, exportFilename(finalFormat.ext));
@@ -1296,7 +1454,7 @@ async function refreshLibraryThumbnail(card) {
 }
 
 function libraryTileHTML(card) {
-  const name = card.name || '未命名角色';
+  const name = cardDisplayName(card);
   const thumb = card.thumb || '';
   const current = state.card?.id === card.id;
   const library = libraryById(card.libraryId);
@@ -1323,14 +1481,14 @@ function libraryTileHTML(card) {
       </div>
       <div class="library-meta">
         <p class="library-name">${escapeHTML(name)}</p>
-        <p class="library-sub">${libraryPrefix}${escapeHTML(card.category || '未分类')} · ${formatRelativeTime(card.updatedAt)}</p>
+        <p class="library-sub">${libraryPrefix}${escapeHTML(cardDisplayCategory(card))} · ${formatRelativeTime(card.updatedAt)}</p>
       </div>
     </article>
   `;
 }
 
 function cardNumberSortValue(card) {
-  const match = String(card.number || '').match(/(\d+)(?!.*\d)/);
+  const match = String(cardDisplayNumber(card)).match(/(\d+)(?!.*\d)/);
   return match ? Number(match[1]) : Number.MAX_SAFE_INTEGER;
 }
 
@@ -1338,12 +1496,12 @@ function compareCardsByNumber(a, b) {
   const aValue = cardNumberSortValue(a);
   const bValue = cardNumberSortValue(b);
   if (aValue !== bValue) return aValue - bValue;
-  const aNumber = String(a.number || '');
-  const bNumber = String(b.number || '');
+  const aNumber = String(cardDisplayNumber(a));
+  const bNumber = String(cardDisplayNumber(b));
   if (aNumber !== bNumber) {
     return aNumber.localeCompare(bNumber, 'zh-CN', { numeric: true });
   }
-  return String(a.name || '').localeCompare(String(b.name || ''), 'zh-CN');
+  return String(cardDisplayName(a)).localeCompare(String(cardDisplayName(b)), 'zh-CN');
 }
 
 function activeLibraryCards(cards = state.libraryCards) {
@@ -1377,10 +1535,12 @@ function updateCardIndexEntry(card) {
   if (!state.cardIndexCache || !card) return;
   const summary = {
     id: card.id,
-    name: card.name,
-    number: card.number,
+    name: cardDisplayName(card),
+    number: cardDisplayNumber(card),
     level: card.level,
     group: card.group,
+    template: card.template,
+    equipment: card.equipment,
     libraryId: card.libraryId,
     updatedAt: card.updatedAt,
   };
@@ -1476,6 +1636,12 @@ function cardMatchesLibraryFilters(card) {
     card.category,
     card.level,
     card.group,
+    card.equipment?.name,
+    card.equipment?.number,
+    card.equipment?.className,
+    card.equipment?.type,
+    card.equipment?.flavor,
+    card.equipment?.effect,
     ...(Array.isArray(card.skills) ? card.skills.flatMap((skill) => [skill.name, skill.description]) : []),
     card.ultimate?.name,
     card.ultimate?.description,
@@ -1532,7 +1698,7 @@ async function chooseBulkExportTarget() {
 }
 
 function bulkExportFilename(card, used) {
-  const raw = `${card.number || card.id}_${card.name || '未命名角色'}_${card.level || 'SR'}`;
+  const raw = `${cardDisplayNumber(card) || card.id}_${cardDisplayName(card)}_${card.level || 'SR'}`;
   const base = sanitizeFilename(raw).replace(/[<>:"/\\|?*]+/g, '_').replace(/\s+/g, ' ').trim().slice(0, 120) || '卡牌';
   let filename = `${base}.png`;
   let suffix = 2;
@@ -1607,7 +1773,7 @@ async function exportCurrentLibrary() {
       exported += 1;
     } catch (error) {
       console.error(error);
-      errors.push(`${source.name || source.id}: ${error.message || error}`);
+      errors.push(`${cardDisplayName(source) || source.id}: ${error.message || error}`);
     }
     if (index % 2 === 0) await new Promise((resolve) => requestAnimationFrame(resolve));
   }
@@ -1759,7 +1925,7 @@ function renderLibrary(cards) {
     if (placeholder) {
       const img = document.createElement('img');
       img.src = thumb;
-      img.alt = `${card.name || '未命名角色'}的卡面缩略图`;
+      img.alt = `${cardDisplayName(card)}的卡面缩略图`;
       placeholder.replaceWith(img);
     }
   };
@@ -1919,7 +2085,7 @@ function openMoveCard(cardId) {
   const card = state.libraryCards.find((item) => item.id === cardId);
   if (!card) return;
   state.movingCardId = cardId;
-  $('#moveCardName').textContent = card.name || '未命名角色';
+  $('#moveCardName').textContent = cardDisplayName(card);
   const list = $('#moveCardLibraryList');
   list.innerHTML = state.libraries.map((library) => {
     const count = state.libraryCards.filter((item) => item.libraryId === library.id).length;
@@ -2019,7 +2185,9 @@ async function duplicateCard(id) {
   if (!source) return;
   const copy = cloneCard(source);
   copy.id = uid();
-  copy.name = `${source.name || '未命名角色'} 副本`.slice(0, 16);
+  const copyName = `${cardDisplayName(source)} 副本`.slice(0, 16);
+  if (isEquipmentCard(copy)) copy.equipment.name = copyName;
+  else copy.name = copyName;
   copy.createdAt = Date.now();
   copy.updatedAt = Date.now();
   copy.thumb = null;
@@ -2041,7 +2209,7 @@ function deleteCardById(id) {
   const card = state.libraryCards.find((item) => item.id === id);
   askConfirm({
     title: '删除这张卡牌？',
-    message: `「${card?.name || '未命名角色'}」将从本机卡库中永久删除，建议先导出成品。`,
+    message: `「${cardDisplayName(card)}」将从本机卡库中永久删除，建议先导出成品。`,
     confirmLabel: '永久删除',
     onConfirm: async () => {
       try {
@@ -2277,6 +2445,51 @@ function bindEditorEvents() {
       case 'fieldAtk':
         handleStatInput(target, 'atk');
         break;
+      case 'fieldEquipName':
+        state.card.equipment.name = Array.from(target.value).slice(0, 16).join('');
+        updateEquipmentCounts();
+        markChanged();
+        break;
+      case 'fieldEquipNumber':
+        state.card.equipment.number = Array.from(target.value).slice(0, 14).join('');
+        updateEquipmentCounts();
+        markChanged();
+        break;
+      case 'fieldEquipClass':
+        state.card.equipment.className = EQUIPMENT_CLASSES.includes(target.value) ? target.value : '武器';
+        state.card.group = state.card.equipment.className;
+        markChanged();
+        break;
+      case 'fieldEquipType':
+        state.card.equipment.type = Array.from(target.value).slice(0, 4).join('');
+        if (!state.card.equipment.seal) {
+          state.card.equipment.seal = Array.from(state.card.equipment.type)[0] || '';
+          setInputValue($('#fieldEquipSeal'), state.card.equipment.seal);
+        }
+        markChanged();
+        break;
+      case 'fieldEquipRange':
+        state.card.equipment.range = clamp(Number(target.value) || 0, 0, 9);
+        markChanged();
+        break;
+      case 'fieldEquipDurability':
+        state.card.equipment.durability = clamp(Number(target.value) || 0, 0, 9);
+        markChanged();
+        break;
+      case 'fieldEquipFlavor':
+        state.card.equipment.flavor = Array.from(target.value).slice(0, 24).join('');
+        updateEquipmentCounts();
+        markChanged();
+        break;
+      case 'fieldEquipEffect':
+        state.card.equipment.effect = Array.from(target.value).slice(0, 160).join('');
+        updateEquipmentCounts();
+        markChanged();
+        break;
+      case 'fieldEquipSeal':
+        state.card.equipment.seal = Array.from(target.value).slice(0, 1).join('');
+        markChanged();
+        break;
       default:
         break;
     }
@@ -2289,11 +2502,18 @@ function bindEditorEvents() {
       handleUltimateInput(event.target);
     } else if (event.target.id === 'fieldHp' || event.target.id === 'fieldAtk') {
       normalizeStatInput(event.target, event.target.id === 'fieldHp' ? 'hp' : 'atk');
-    } else if (event.target.id === 'fieldLibrary') {
+    } else if (event.target.id === 'fieldEquipRange' || event.target.id === 'fieldEquipDurability') {
+      const key = event.target.id === 'fieldEquipRange' ? 'range' : 'durability';
+      const value = clamp(Number(event.target.value) || 0, 0, 9);
+      event.target.value = String(value);
+      state.card.equipment[key] = value;
+      markChanged();
+    } else if (event.target.id === 'fieldLibrary' || event.target.id === 'fieldEquipLibrary') {
       state.card.libraryId = event.target.value;
       markChanged();
       invalidateCardIndex();
       refreshCardNavigator();
+      syncLibrarySelect();
       const library = libraryById(state.card.libraryId);
       if (library) showToast(`卡牌已归入「${library.name}」`);
     } else if (event.target.id === 'fieldGroup') {
@@ -2339,12 +2559,32 @@ function bindEditorEvents() {
 
   $$('.template-option').forEach((button) => {
     button.addEventListener('click', () => {
-      const template = button.dataset.template === 'fullart' ? 'fullart' : 'classic';
-      if (!state.card || state.card.template === template) return;
-      state.card.template = template;
+      const nextTemplate = ['classic', 'fullart', 'equipment'].includes(button.dataset.template)
+        ? button.dataset.template
+        : 'classic';
+      if (!state.card || state.card.template === nextTemplate) return;
+      state.card.template = nextTemplate;
+      if (nextTemplate === 'equipment') {
+        const equipment = equipmentOf(state.card);
+        if (!equipment.name && state.card.name) equipment.name = state.card.name;
+        if (!equipment.number && state.card.number) equipment.number = state.card.number;
+        if (!equipment.type && state.card.category) equipment.type = state.card.category;
+        if (!equipment.type) equipment.type = '剑';
+        if (!equipment.seal) equipment.seal = Array.from(equipment.type)[0] || '器';
+        state.card.group = equipment.className;
+        state.card.equipment = equipment;
+      } else if (!['进攻组', '防御组'].includes(state.card.group)) {
+        state.card.group = '进攻组';
+      }
+      syncEquipmentForm();
       updateTemplateButtons();
+      syncPortraitUI();
       markChanged();
-      showToast(template === 'fullart' ? '已切换为全幅模板' : '已切换为原版模板');
+      showToast(nextTemplate === 'equipment'
+        ? '已切换为装备卡模板'
+        : nextTemplate === 'fullart'
+          ? '已切换为全幅模板'
+          : '已切换为原版模板');
     });
   });
 

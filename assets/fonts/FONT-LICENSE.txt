@@ -1,0 +1,7 @@
+Ma Shan Zheng (马善政毛笔楷书)
+Copyright (c) 2015, Google Inc.
+Licensed under the SIL Open Font License, Version 1.1.
+Full license text: https://openfontlicense.org/open-font-license-official-text/
+
+This font is bundled for the equipment-card title only. It may be redistributed
+and embedded under the terms of the SIL OFL 1.1.

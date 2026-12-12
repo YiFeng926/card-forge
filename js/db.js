@@ -90,6 +90,8 @@ export async function getCardSummaries() {
         number: value.number,
         level: value.level,
         group: value.group,
+        template: value.template,
+        equipment: value.equipment,
         libraryId: value.libraryId,
         updatedAt: value.updatedAt,
       });

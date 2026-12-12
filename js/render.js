@@ -30,6 +30,11 @@ export const CARD_TEMPLATES = {
     name: '全幅模板',
     description: '卡图全屏，只保留姓名与编号',
   },
+  equipment: {
+    key: 'equipment',
+    name: '装备卡',
+    description: '国风题签，名称与效果排在左上',
+  },
 };
 
 export const THEMES = {
@@ -90,9 +95,11 @@ const ASSETS = {
 const FONT_ASSETS = {
   primary: './assets/fonts/Font1.ttf',
   numbers: './assets/fonts/Number.otf',
+  brush: './assets/fonts/MaShanZheng-Regular.ttf',
 };
 const FONT = 'CardFont1, sans-serif';
 const NUMBER_FONT = 'CardNumber, sans-serif';
+const BRUSH_FONT = 'CardBrush, "KaiTi", serif';
 let fontsReady = false;
 
 const templateCache = new Map();
@@ -151,6 +158,13 @@ export async function loadCardFonts() {
     await Promise.all([primary.load(), numbers.load()]);
     document.fonts.add(primary);
     document.fonts.add(numbers);
+    try {
+      const brush = new FontFace('CardBrush', `url("${FONT_ASSETS.brush}")`);
+      await brush.load();
+      document.fonts.add(brush);
+    } catch (brushError) {
+      console.warn('Brush font loading failed, using fallback:', brushError);
+    }
     fontsReady = true;
   } catch (error) {
     console.warn('Font loading failed:', error);
@@ -447,6 +461,322 @@ function drawNumber(ctx, value, x, y) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Equipment card template                                             */
+/* ------------------------------------------------------------------ */
+
+const EQUIPMENT_CLASSES = ['武器', '防具', '坐骑', '宝物'];
+const EQ = {
+  margin: 54,
+  frame: 15,
+  categoryY: 44,
+  titleY: 108,
+  titleSize: 62,
+  flavorY: 152,
+  dividerY: 184,
+  labelY: 202,
+  bodyY: 236,
+  bodyWidth: 540,
+  bodySize: 23,
+  bodyLineGap: 10,
+  maxBodyLines: 4,
+  sealSize: 44,
+};
+
+function isEquipment(card) {
+  return card?.template === 'equipment';
+}
+
+function equipmentData(card) {
+  const raw = card?.equipment && typeof card.equipment === 'object' ? card.equipment : {};
+  return {
+    name: String(raw.name || ''),
+    number: String(raw.number || ''),
+    className: EQUIPMENT_CLASSES.includes(raw.className) ? raw.className : '武器',
+    type: String(raw.type || ''),
+    range: clamp(Number(raw.range) || 0, 0, 9),
+    durability: clamp(Number(raw.durability) || 0, 0, 9),
+    flavor: String(raw.flavor || ''),
+    effect: String(raw.effect || ''),
+    seal: String(raw.seal || '').slice(0, 1),
+  };
+}
+
+function trackedWidth(ctx, text, tracking) {
+  return Array.from(text).reduce((sum, character) => sum + ctx.measureText(character).width, 0)
+    + Math.max(0, Array.from(text).length - 1) * tracking;
+}
+
+function fitTrackedSize(ctx, text, maxWidth, start, minimum, fontFamily, tracking) {
+  let size = start;
+  while (size > minimum) {
+    ctx.font = `${size}px ${fontFamily}`;
+    if (trackedWidth(ctx, text, tracking) <= maxWidth) return size;
+    size -= 1;
+  }
+  return minimum;
+}
+
+function fillTracked(ctx, text, x, y, tracking) {
+  let cursor = x;
+  Array.from(text).forEach((character) => {
+    ctx.fillText(character, cursor, y);
+    cursor += ctx.measureText(character).width + tracking;
+  });
+}
+
+function strokeTracked(ctx, text, x, y, tracking, lineWidth) {
+  let cursor = x;
+  ctx.lineJoin = 'round';
+  ctx.miterLimit = 2;
+  Array.from(text).forEach((character) => {
+    ctx.lineWidth = lineWidth;
+    ctx.strokeText(character, cursor, y);
+    cursor += ctx.measureText(character).width + tracking;
+  });
+}
+
+function drawEquipmentBackdrop(ctx, width, height) {
+  const base = ctx.createLinearGradient(0, 0, 0, height);
+  base.addColorStop(0, '#1b1510');
+  base.addColorStop(0.42, '#0c0a08');
+  base.addColorStop(1, '#070605');
+  ctx.fillStyle = base;
+  ctx.fillRect(0, 0, width, height);
+
+  const glow = ctx.createRadialGradient(
+    width * 0.52,
+    height * 0.5,
+    0,
+    width * 0.52,
+    height * 0.5,
+    width * 0.58,
+  );
+  glow.addColorStop(0, 'rgba(201,158,92,0.16)');
+  glow.addColorStop(0.5, 'rgba(201,158,92,0.05)');
+  glow.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, width, height);
+
+  ctx.save();
+  ctx.globalAlpha = 0.055;
+  ctx.fillStyle = '#c99e5c';
+  ctx.font = `${Math.round(width * 0.34)}px ${BRUSH_FONT}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('器', width / 2, height * 0.58);
+  ctx.restore();
+}
+
+function drawEquipmentScrim(ctx, width, height) {
+  const fade = ctx.createLinearGradient(0, 0, 0, height * 0.36);
+  fade.addColorStop(0, 'rgba(10,8,7,0.965)');
+  fade.addColorStop(0.44, 'rgba(10,8,7,0.82)');
+  fade.addColorStop(0.72, 'rgba(10,8,7,0.42)');
+  fade.addColorStop(1, 'rgba(10,8,7,0)');
+  ctx.fillStyle = fade;
+  ctx.fillRect(0, 0, width, height * 0.36);
+
+  const left = ctx.createLinearGradient(0, 0, width * 0.74, 0);
+  left.addColorStop(0, 'rgba(8,7,6,0.2)');
+  left.addColorStop(0.72, 'rgba(8,7,6,0.09)');
+  left.addColorStop(1, 'rgba(8,7,6,0)');
+  ctx.fillStyle = left;
+  ctx.fillRect(0, 0, width * 0.74, height * 0.36);
+}
+
+function drawEquipmentFrame(ctx, width, height) {
+  const { frame } = EQ;
+  ctx.save();
+  ctx.strokeStyle = 'rgba(201,158,92,0.34)';
+  ctx.lineWidth = 1.4;
+  ctx.strokeRect(frame, frame, width - frame * 2, height - frame * 2);
+
+  ctx.strokeStyle = 'rgba(232,192,122,0.62)';
+  ctx.lineWidth = 2.4;
+  const length = 54;
+  const corners = [
+    [frame, frame, 1, 1],
+    [width - frame, frame, -1, 1],
+    [frame, height - frame, 1, -1],
+    [width - frame, height - frame, -1, -1],
+  ];
+  corners.forEach(([x, y, sx, sy]) => {
+    ctx.beginPath();
+    ctx.moveTo(x, y + sy * length);
+    ctx.lineTo(x, y);
+    ctx.lineTo(x + sx * length, y);
+    ctx.stroke();
+  });
+  ctx.restore();
+}
+
+function drawEquipmentDivider(ctx, x1, x2, y) {
+  const gradient = ctx.createLinearGradient(x1, 0, x2, 0);
+  gradient.addColorStop(0, 'rgba(232,192,122,0.82)');
+  gradient.addColorStop(0.7, 'rgba(201,158,92,0.38)');
+  gradient.addColorStop(1, 'rgba(201,158,92,0)');
+  ctx.save();
+  ctx.strokeStyle = gradient;
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(x1, y);
+  ctx.lineTo(x2, y);
+  ctx.stroke();
+
+  ctx.fillStyle = 'rgba(246,226,180,0.9)';
+  ctx.beginPath();
+  ctx.moveTo(x1, y - 4);
+  ctx.lineTo(x1 + 4, y);
+  ctx.lineTo(x1, y + 4);
+  ctx.lineTo(x1 - 4, y);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawEquipmentSeal(ctx, x, y, size, character) {
+  if (!character) return;
+  ctx.save();
+  ctx.fillStyle = 'rgba(158,46,34,0.96)';
+  ctx.fillRect(x, y, size, size);
+  ctx.strokeStyle = 'rgba(82,20,15,0.95)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(x, y, size, size);
+  ctx.strokeStyle = 'rgba(247,214,194,0.34)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x + 3, y + 3, size - 6, size - 6);
+  ctx.fillStyle = '#f8ead8';
+  ctx.font = `${Math.round(size * 0.56)}px ${FONT}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(character, x + size / 2, y + size / 2 + 1);
+  ctx.restore();
+}
+
+function equipmentEffectMetrics(ctx, text) {
+  let size = EQ.bodySize;
+  const maxWidth = EQ.bodyWidth;
+  let lines = wrapByWidth(ctx, text, maxWidth, size);
+  while (lines.length > EQ.maxBodyLines && size > 15) {
+    size -= 1;
+    lines = wrapByWidth(ctx, text, maxWidth, size);
+  }
+  if (lines.length > EQ.maxBodyLines) {
+    lines = lines.slice(0, EQ.maxBodyLines);
+    lines[lines.length - 1] = ellipsizeLine(ctx, lines[lines.length - 1], maxWidth);
+  }
+  return { lines, size, lineHeight: size + EQ.bodyLineGap };
+}
+
+function renderEquipmentCard(ctx, card, width, height, portrait) {
+  if (portrait) {
+    drawImageCover(ctx, portrait, width, height);
+  } else {
+    drawEquipmentBackdrop(ctx, width, height);
+  }
+
+  drawEquipmentScrim(ctx, width, height);
+  drawEquipmentFrame(ctx, width, height);
+
+  const equipment = equipmentData(card);
+  const x = EQ.margin;
+
+  // Category line
+  const rangeText = equipment.range > 0 ? ` · 攻击范围 ${equipment.range}` : '';
+  const durabilityText = equipment.durability > 0 ? ` · 耐久 ${equipment.durability}` : '';
+  const category = `装备牌 · ${equipment.className}${equipment.type ? ` · ${equipment.type}` : ''}${rangeText}${durabilityText}`;
+  ctx.save();
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = 'rgba(246,226,180,0.86)';
+  const categorySize = fitTrackedSize(ctx, category, EQ.bodyWidth, 13.5, 10, FONT, 1.1);
+  ctx.font = `${categorySize}px ${FONT}`;
+  fillTracked(ctx, category, x, EQ.categoryY, 1.1);
+  ctx.restore();
+
+  // Title, brushed gold
+  const name = equipment.name || '装备名称';
+  const titleTracking = 5;
+  const titleSize = fitTrackedSize(ctx, name, 340, EQ.titleSize, 22, BRUSH_FONT, titleTracking);
+  ctx.save();
+  ctx.font = `${titleSize}px ${BRUSH_FONT}`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  const titleGradient = ctx.createLinearGradient(0, EQ.titleY - titleSize * 0.6, 0, EQ.titleY + titleSize * 0.6);
+  titleGradient.addColorStop(0, equipment.name ? '#f7e5b9' : 'rgba(247,229,185,0.36)');
+  titleGradient.addColorStop(0.52, equipment.name ? '#e0b76e' : 'rgba(224,183,110,0.3)');
+  titleGradient.addColorStop(1, equipment.name ? '#b8813c' : 'rgba(184,129,60,0.24)');
+  ctx.strokeStyle = 'rgba(21,13,7,0.9)';
+  strokeTracked(ctx, name, x, EQ.titleY, titleTracking, 5);
+  ctx.fillStyle = titleGradient;
+  fillTracked(ctx, name, x, EQ.titleY, titleTracking);
+  ctx.restore();
+
+  const titleWidth = (() => {
+    ctx.save();
+    ctx.font = `${titleSize}px ${BRUSH_FONT}`;
+    const widthValue = trackedWidth(ctx, name, titleTracking);
+    ctx.restore();
+    return widthValue;
+  })();
+  const sealCharacter = equipment.seal || Array.from(equipment.type)[0] || '器';
+  drawEquipmentSeal(ctx, x + titleWidth + 16, EQ.titleY - EQ.sealSize * 0.52, EQ.sealSize, sealCharacter);
+
+  // Flavor line
+  if (equipment.flavor) {
+    ctx.save();
+    ctx.font = `18px ${BRUSH_FONT}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgba(244,234,216,0.78)';
+    fillTracked(ctx, equipment.flavor, x, EQ.flavorY, 1.8);
+    ctx.restore();
+  }
+
+  drawEquipmentDivider(ctx, x, 500, EQ.dividerY);
+
+  // Effect label
+  ctx.save();
+  ctx.font = `12px ${FONT}`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = 'rgba(201,158,92,0.92)';
+  fillTracked(ctx, '装 备 效 果', x, EQ.labelY, 2.4);
+  ctx.fillStyle = 'rgba(201,158,92,0.62)';
+  ctx.fillRect(x - 10, EQ.labelY - 7, 2, 14);
+  ctx.restore();
+
+  // Effect body
+  if (equipment.effect) {
+    const metrics = equipmentEffectMetrics(ctx, equipment.effect);
+    ctx.save();
+    ctx.font = `${metrics.size}px ${FONT}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#f4ead8';
+    ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+    ctx.lineWidth = 2.4;
+    ctx.lineJoin = 'round';
+    metrics.lines.forEach((line, index) => {
+      const y = EQ.bodyY + index * metrics.lineHeight;
+      ctx.strokeText(line, x, y);
+      ctx.fillText(line, x, y);
+    });
+    ctx.restore();
+  }
+
+  // Footer mark
+  const mark = equipment.number ? `${equipment.className} · ${equipment.number}` : 'CARD FORGE';
+  ctx.save();
+  ctx.font = `10px ${FONT}`;
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = 'rgba(201,158,92,0.46)';
+  ctx.fillText(mark, width - EQ.margin, height - 38);
+  ctx.restore();
+}
+
+/* ------------------------------------------------------------------ */
 /* Renderer                                                            */
 /* ------------------------------------------------------------------ */
 
@@ -456,7 +786,8 @@ export function renderCard(canvas, card, { scale = 1 } = {}) {
   const levelAssets = ASSETS[theme.key] || ASSETS.SR;
   const base = getTemplateAsset(levelAssets.background);
   const fullArt = isFullArt(data);
-  if (!base && !fullArt) return false;
+  const equipment = isEquipment(data);
+  if (!base && !fullArt && !equipment) return false;
 
   const width = base?.naturalWidth || CARD_WIDTH;
   const height = base?.naturalHeight || CARD_HEIGHT;
@@ -473,6 +804,11 @@ export function renderCard(canvas, card, { scale = 1 } = {}) {
 
   const portrait = getPortrait(data.portrait);
   const portraitAsBackground = fullArt && portrait && data.portrait && portraitFillsCard(portrait);
+
+  if (equipment) {
+    renderEquipmentCard(ctx, data, width, height, portrait);
+    return true;
+  }
 
   if (fullArt) {
     if (portraitAsBackground) {
@@ -753,18 +1089,21 @@ function bytesToBase64(bytes) {
 
 async function loadSvgFonts() {
   if (svgFontCache) return svgFontCache;
-  const [primaryResponse, numberResponse] = await Promise.all([
+  const [primaryResponse, numberResponse, brushResponse] = await Promise.all([
     fetch(FONT_ASSETS.primary),
     fetch(FONT_ASSETS.numbers),
+    fetch(FONT_ASSETS.brush),
   ]);
-  if (!primaryResponse.ok || !numberResponse.ok) throw new Error('font fetch failed');
-  const [primaryBytes, numberBytes] = await Promise.all([
+  if (!primaryResponse.ok || !numberResponse.ok || !brushResponse.ok) throw new Error('font fetch failed');
+  const [primaryBytes, numberBytes, brushBytes] = await Promise.all([
     primaryResponse.arrayBuffer().then((buffer) => new Uint8Array(buffer)),
     numberResponse.arrayBuffer().then((buffer) => new Uint8Array(buffer)),
+    brushResponse.arrayBuffer().then((buffer) => new Uint8Array(buffer)),
   ]);
   svgFontCache = {
     primary: `data:font/ttf;base64,${bytesToBase64(primaryBytes)}`,
     numbers: `data:font/otf;base64,${bytesToBase64(numberBytes)}`,
+    brush: `data:font/ttf;base64,${bytesToBase64(brushBytes)}`,
   };
   return svgFontCache;
 }
@@ -788,6 +1127,9 @@ function svgText(content, {
   anchor = 'start',
   stroke = 0,
   transform = '',
+  fill = '#fff',
+  fillOpacity = 1,
+  letterSpacing = 0,
 }) {
   if (!content) return '';
   const attrs = [
@@ -795,7 +1137,8 @@ function svgText(content, {
     `y="${y}"`,
     `font-family="${font}"`,
     `font-size="${size}"`,
-    `fill="#fff"`,
+    `fill="${fill}"`,
+    ...(fillOpacity !== 1 ? [`fill-opacity="${fillOpacity}"`] : []),
     `text-anchor="${anchor}"`,
     'dominant-baseline="central"',
     'stroke="#000"',
@@ -804,12 +1147,172 @@ function svgText(content, {
     'paint-order="stroke"',
   ];
   if (italic) attrs.push('font-style="italic"');
+  if (letterSpacing) attrs.push(`letter-spacing="${letterSpacing}"`);
   if (transform) attrs.push(`transform="${transform}"`);
   return `<text ${attrs.join(' ')}>${svgEscape(content)}</text>`;
 }
 
+async function buildEquipmentSvg(data) {
+  await loadCardFonts();
+  const fonts = await loadSvgFonts();
+  const width = CARD_WIDTH;
+  const height = CARD_HEIGHT;
+  const equipment = equipmentData(data);
+  const portrait = data.portrait
+    ? await preloadPortrait(data.portrait).catch(() => null)
+    : null;
+  const portraitData = portrait ? imageToPngDataUrl(portrait) : '';
+
+  const measureCanvas = document.createElement('canvas');
+  measureCanvas.width = width;
+  measureCanvas.height = height;
+  const measure = measureCanvas.getContext('2d');
+
+  const name = equipment.name || '装备名称';
+  const titleTracking = 5;
+  const titleSize = fitTrackedSize(measure, name, 340, EQ.titleSize, 22, BRUSH_FONT, titleTracking);
+  measure.font = `${titleSize}px ${BRUSH_FONT}`;
+  const titleWidth = trackedWidth(measure, name, titleTracking);
+
+  const rangeText = equipment.range > 0 ? ` · 攻击范围 ${equipment.range}` : '';
+  const durabilityText = equipment.durability > 0 ? ` · 耐久 ${equipment.durability}` : '';
+  const category = `装备牌 · ${equipment.className}${equipment.type ? ` · ${equipment.type}` : ''}${rangeText}${durabilityText}`;
+  const categorySize = fitTrackedSize(measure, category, EQ.bodyWidth, 13.5, 10, FONT, 1.1);
+
+  const titleFill = equipment.name ? 'url(#eq-title)' : 'rgba(247,229,185,0.32)';
+  const sealCharacter = equipment.seal || Array.from(equipment.type)[0] || '器';
+
+  const parts = [];
+  parts.push('<?xml version="1.0" encoding="UTF-8"?>');
+  parts.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`);
+  parts.push(`<title>${svgEscape(name)} · 装备卡 · 卡牌工坊</title>`);
+  parts.push('<defs>');
+  parts.push('<style>');
+  parts.push(`@font-face{font-family:CardFont1;src:url("${fonts.primary}") format("truetype");font-style:normal;font-weight:normal;}`);
+  parts.push(`@font-face{font-family:CardNumber;src:url("${fonts.numbers}") format("opentype");font-style:normal;font-weight:normal;}`);
+  parts.push(`@font-face{font-family:CardBrush;src:url("${fonts.brush}") format("truetype");font-style:normal;font-weight:normal;}`);
+  parts.push('</style>');
+  parts.push('<linearGradient id="eq-title" x1="0" y1="70" x2="0" y2="145" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#f7e5b9"/><stop offset="0.52" stop-color="#e0b76e"/><stop offset="1" stop-color="#b8813c"/></linearGradient>');
+  parts.push('<linearGradient id="eq-scrim" x1="0" y1="0" x2="0" y2="425" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#0a0807" stop-opacity="0.965"/><stop offset="0.44" stop-color="#0a0807" stop-opacity="0.82"/><stop offset="0.72" stop-color="#0a0807" stop-opacity="0.42"/><stop offset="1" stop-color="#0a0807" stop-opacity="0"/></linearGradient>');
+  parts.push('<linearGradient id="eq-left" x1="0" y1="0" x2="655" y2="0" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#080706" stop-opacity="0.2"/><stop offset="0.72" stop-color="#080706" stop-opacity="0.09"/><stop offset="1" stop-color="#080706" stop-opacity="0"/></linearGradient>');
+  parts.push('<radialGradient id="eq-glow" cx="52%" cy="50%" r="58%"><stop offset="0" stop-color="#c99e5c" stop-opacity="0.16"/><stop offset="0.5" stop-color="#c99e5c" stop-opacity="0.05"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>');
+  parts.push('<linearGradient id="eq-line" x1="54" y1="0" x2="500" y2="0" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#e8c07a" stop-opacity="0.82"/><stop offset="0.7" stop-color="#c99e5c" stop-opacity="0.38"/><stop offset="1" stop-color="#c99e5c" stop-opacity="0"/></linearGradient>');
+  parts.push('</defs>');
+
+  if (portraitData) {
+    parts.push(svgImageCover(portraitData, 0, 0, width, height));
+  } else {
+    parts.push(`<rect width="${width}" height="${height}" fill="#0c0a08"/>`);
+    parts.push(`<rect width="${width}" height="${height}" fill="url(#eq-glow)"/>`);
+    parts.push(`<text x="${width / 2}" y="${height * 0.58}" font-family="CardBrush" font-size="${Math.round(width * 0.34)}" fill="#c99e5c" fill-opacity="0.055" text-anchor="middle" dominant-baseline="central">器</text>`);
+  }
+
+  parts.push(`<rect width="${width}" height="${height * 0.36}" fill="url(#eq-scrim)"/>`);
+  parts.push(`<rect width="${width * 0.74}" height="${height * 0.36}" fill="url(#eq-left)"/>`);
+
+  // Frame
+  const f = EQ.frame;
+  parts.push(`<rect x="${f}" y="${f}" width="${width - f * 2}" height="${height - f * 2}" fill="none" stroke="#c99e5c" stroke-opacity="0.34" stroke-width="1.4"/>`);
+  const corner = (x, y, sx, sy) => `<path d="M${x} ${y + sy * 54} L${x} ${y} L${x + sx * 54} ${y}" fill="none" stroke="#e8c07a" stroke-opacity="0.62" stroke-width="2.4"/>`;
+  parts.push(corner(f, f, 1, 1));
+  parts.push(corner(width - f, f, -1, 1));
+  parts.push(corner(f, height - f, 1, -1));
+  parts.push(corner(width - f, height - f, -1, -1));
+
+  // Category / title
+  parts.push(svgText(category, {
+    x: EQ.margin,
+    y: EQ.categoryY,
+    size: categorySize,
+    font: 'CardFont1',
+    fill: '#f6e2b4',
+    fillOpacity: 0.86,
+    stroke: 0.35,
+    letterSpacing: 1.1,
+  }));
+  parts.push(svgText(name, {
+    x: EQ.margin,
+    y: EQ.titleY,
+    size: titleSize,
+    font: 'CardBrush',
+    fill: titleFill,
+    stroke: 2.2,
+    letterSpacing: titleTracking,
+  }));
+
+  // Seal
+  const sealX = EQ.margin + titleWidth + 16;
+  const sealY = EQ.titleY - EQ.sealSize * 0.52;
+  if (sealCharacter) {
+    parts.push(`<rect x="${sealX}" y="${sealY}" width="${EQ.sealSize}" height="${EQ.sealSize}" fill="#9e2e22" fill-opacity="0.96" stroke="#52140f" stroke-width="2"/>`);
+    parts.push(`<rect x="${sealX + 3}" y="${sealY + 3}" width="${EQ.sealSize - 6}" height="${EQ.sealSize - 6}" fill="none" stroke="#f7d6c2" stroke-opacity="0.34"/>`);
+    parts.push(`<text x="${sealX + EQ.sealSize / 2}" y="${sealY + EQ.sealSize / 2 + 1}" font-family="CardFont1" font-size="${Math.round(EQ.sealSize * 0.56)}" fill="#f8ead8" text-anchor="middle" dominant-baseline="central">${svgEscape(sealCharacter)}</text>`);
+  }
+
+  // Flavor
+  if (equipment.flavor) {
+    parts.push(svgText(equipment.flavor, {
+      x: EQ.margin,
+      y: EQ.flavorY,
+      size: 18,
+      font: 'CardBrush',
+      fill: '#f4ead8',
+      fillOpacity: 0.78,
+      stroke: 0.4,
+      letterSpacing: 1.8,
+    }));
+  }
+
+  // Divider
+  parts.push(`<line x1="${EQ.margin}" y1="${EQ.dividerY}" x2="500" y2="${EQ.dividerY}" stroke="url(#eq-line)" stroke-width="1.4"/>`);
+  parts.push(`<path d="M${EQ.margin} ${EQ.dividerY - 4} L${EQ.margin + 4} ${EQ.dividerY} L${EQ.margin} ${EQ.dividerY + 4} L${EQ.margin - 4} ${EQ.dividerY} Z" fill="#f6e2b4" fill-opacity="0.9"/>`);
+
+  // Effect label
+  parts.push(`<rect x="${EQ.margin - 10}" y="${EQ.labelY - 7}" width="2" height="14" fill="#c99e5c" fill-opacity="0.62"/>`);
+  parts.push(svgText('装 备 效 果', {
+    x: EQ.margin,
+    y: EQ.labelY,
+    size: 12,
+    font: 'CardFont1',
+    fill: '#c99e5c',
+    fillOpacity: 0.92,
+    letterSpacing: 2.4,
+  }));
+
+  // Effect body
+  if (equipment.effect) {
+    const metrics = equipmentEffectMetrics(measure, equipment.effect);
+    metrics.lines.forEach((line, index) => {
+      parts.push(svgText(line, {
+        x: EQ.margin,
+        y: EQ.bodyY + index * metrics.lineHeight,
+        size: metrics.size,
+        font: 'CardFont1',
+        fill: '#f4ead8',
+        stroke: 1.2,
+      }));
+    });
+  }
+
+  // Footer
+  const mark = equipment.number ? `${equipment.className} · ${equipment.number}` : 'CARD FORGE';
+  parts.push(svgText(mark, {
+    x: width - EQ.margin,
+    y: height - 38,
+    size: 10,
+    font: 'CardFont1',
+    fill: '#c99e5c',
+    fillOpacity: 0.46,
+    anchor: 'end',
+  }));
+
+  parts.push('</svg>');
+  return parts.join('\n');
+}
+
 export async function buildCardSvg(card) {
   const data = card || {};
+  if (isEquipment(data)) return buildEquipmentSvg(data);
   await Promise.all([loadTemplateAssets(), loadCardFonts()]);
   const theme = THEMES[data.level] || THEMES.SR;
   const levelAssets = ASSETS[theme.key] || ASSETS.SR;

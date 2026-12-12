@@ -4,13 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#070a10">
-  <meta name="description" content="卡牌工坊：原站同款卡牌模板，在手机和电脑上制作角色卡牌。实时预览、透明立绘叠加、原图/缩略图导出，所有内容只保存在本机。">
+  <meta name="description" content="卡牌工坊：原站同款角色卡与国风装备卡模板，在手机和电脑上制作卡牌。实时预览、透明立绘叠加、原图/缩略图导出，所有内容只保存在本机。">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="卡牌工坊">
   <meta property="og:title" content="卡牌工坊 · Card Forge">
-  <meta property="og:description" content="双端通用的角色卡牌制作工具：原站同款模板、实时预览、透明立绘叠加、原图/缩略图导出。">
+  <meta property="og:description" content="双端通用的卡牌制作工具：角色卡与国风装备卡模板、实时预览、透明立绘叠加、原图/缩略图导出。">
   <meta property="og:type" content="website">
   <title>卡牌工坊 · Card Forge</title>
   <link rel="manifest" href="./manifest.webmanifest">
@@ -117,7 +117,7 @@
 
         <p class="preview-tip">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5a6.5 6.5 0 0 0-3.7 11.8c.5.4.8 1 .8 1.6v.6h5.8v-.6c0-.6.3-1.2.8-1.6A6.5 6.5 0 0 0 12 3.5ZM9.5 20h5M10.5 17.5v2.5m3-2.5v2.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
-          卡面 1:1 使用原站模板；透明背景 PNG 立绘效果最佳，所有内容自动保存在本机。
+          <span id="previewTipText">卡面 1:1 使用原站模板；透明背景 PNG 立绘效果最佳，所有内容自动保存在本机。</span>
         </p>
       </aside>
 
@@ -138,7 +138,7 @@
               <span class="step-no">01</span>
               <div>
                 <h3 id="panel-template">模板与等级</h3>
-                <p>原版完整卡头，或全幅卡图；切换等级立即换色</p>
+                <p>原版完整卡头、全幅卡图，或国风装备卡；切换等级立即换色</p>
               </div>
             </div>
             <div class="template-picker" role="radiogroup" aria-label="卡面模板">
@@ -150,6 +150,11 @@
               <button class="template-option" type="button" role="radio" data-template="fullart" aria-checked="false">
                 <span class="template-shot template-shot-full" aria-hidden="true"><i></i><b>名</b></span>
                 <span class="template-copy"><strong>全幅模板</strong><small>卡图全屏 · 只保留姓名与编号</small></span>
+                <span class="template-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.2 4.2L19 6.8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+              </button>
+              <button class="template-option" type="button" role="radio" data-template="equipment" aria-checked="false">
+                <span class="template-shot template-shot-equipment" aria-hidden="true"><i></i><b>器</b></span>
+                <span class="template-copy"><strong>装备卡</strong><small>国风题签 · 效果置于左上</small></span>
                 <span class="template-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.2 4.2L19 6.8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
               </button>
             </div>
@@ -172,12 +177,12 @@
             </div>
           </section>
 
-          <section class="panel" aria-labelledby="panel-artwork">
+          <section class="panel" id="panelArtwork" aria-labelledby="panel-artwork">
             <div class="panel-head">
               <span class="step-no">02</span>
               <div>
-                <h3 id="panel-artwork">人物立绘</h3>
-                <p>推荐透明背景 PNG；默认按卡面宽度 50% 叠加，可自由调整</p>
+                <h3 id="artworkTitle">人物立绘</h3>
+                <p id="artworkHint">推荐透明背景 PNG；默认按卡面宽度 50% 叠加，可自由调整</p>
               </div>
             </div>
 
@@ -187,13 +192,13 @@
                 <span class="upload-orb" aria-hidden="true">
                   <svg viewBox="0 0 24 24"><path d="M12 16V6m0 0 3.5 3.5M12 6 8.5 9.5M5 15v3.5h14V15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
                 </span>
-                <strong>点击上传立绘</strong>
-                <span>PNG 透明底 / JPG / WebP · 也可以拖入图片</span>
+                <strong id="portraitEmptyTitle">点击上传立绘</strong>
+                <span id="portraitEmptyHint">PNG 透明底 / JPG / WebP · 也可以拖入图片</span>
               </div>
               <div class="portrait-preview" id="portraitPreview" hidden>
                 <img id="portraitThumb" alt="已上传的立绘预览">
                 <div class="portrait-preview-shade"></div>
-                <span class="portrait-preview-tip">拖动卡面调整位置</span>
+                <span class="portrait-preview-tip" id="portraitPreviewTip">拖动卡面调整位置</span>
               </div>
             </div>
 
@@ -213,7 +218,66 @@
             <p class="field-hint" id="portraitStorageHint">图片只在浏览器本机处理，不会上传到任何服务器。</p>
           </section>
 
-          <section class="panel" aria-labelledby="panel-identity">
+          <section class="panel" id="panelEquipment" aria-labelledby="panel-equipment" hidden>
+            <div class="panel-head">
+              <span class="step-no">03</span>
+              <div>
+                <h3 id="panel-equipment">装备信息</h3>
+                <p>名称、类别与效果会排进卡图左上的国风题签</p>
+              </div>
+            </div>
+
+            <div class="field-grid">
+              <label class="field field-wide" for="fieldEquipName">
+                <span class="field-label">装备名称 <em>必填</em><small id="equipNameCount">0/16</small></span>
+                <input type="text" id="fieldEquipName" maxlength="16" placeholder="例如：雷狱断岳" spellcheck="false">
+              </label>
+              <label class="field" for="fieldEquipNumber">
+                <span class="field-label">卡牌编号<small id="equipNumberCount">0/14</small></span>
+                <input type="text" id="fieldEquipNumber" maxlength="14" placeholder="WEAPON · 01" spellcheck="false">
+              </label>
+              <label class="field" for="fieldEquipClass">
+                <span class="field-label">装备类别<small>显示在题签首行</small></span>
+                <select id="fieldEquipClass">
+                  <option value="武器">武器</option>
+                  <option value="防具">防具</option>
+                  <option value="坐骑">坐骑</option>
+                  <option value="宝物">宝物</option>
+                </select>
+              </label>
+              <label class="field" for="fieldEquipType">
+                <span class="field-label">武器类型<small>剑 / 弓 / 盾 / 锤</small></span>
+                <input type="text" id="fieldEquipType" maxlength="4" placeholder="剑" spellcheck="false">
+              </label>
+              <label class="field" for="fieldEquipRange">
+                <span class="field-label">攻击范围<small>0–9</small></span>
+                <input type="number" id="fieldEquipRange" min="0" max="9" step="1" value="3" inputmode="numeric">
+              </label>
+              <label class="field" for="fieldEquipDurability">
+                <span class="field-label">耐久<small>0–9</small></span>
+                <input type="number" id="fieldEquipDurability" min="0" max="9" step="1" value="2" inputmode="numeric">
+              </label>
+              <label class="field" for="fieldEquipSeal">
+                <span class="field-label">印章字<small>1 字最佳</small></span>
+                <input type="text" id="fieldEquipSeal" maxlength="1" placeholder="剑" spellcheck="false">
+              </label>
+              <label class="field" for="fieldEquipLibrary">
+                <span class="field-label">所属卡库<small>用于分类管理</small></span>
+                <select id="fieldEquipLibrary"></select>
+              </label>
+              <label class="field field-wide" for="fieldEquipFlavor">
+                <span class="field-label">风味句<small id="equipFlavorCount">0/24</small></span>
+                <input type="text" id="fieldEquipFlavor" maxlength="24" placeholder="例如：势沉如山 · 一击破阵" spellcheck="false">
+              </label>
+              <label class="field field-wide" for="fieldEquipEffect">
+                <span class="field-label">装备效果<small id="equipEffectCount">0/160</small></span>
+                <textarea id="fieldEquipEffect" rows="3" maxlength="160" placeholder="例如：【杀】造成伤害后，弃置其一张牌；若其无牌，改为受到 1 点雷电伤害。"></textarea>
+              </label>
+            </div>
+            <p class="field-hint">建议 2–3 行、每行不超过 21 字；字数过多时卡面会自动缩小，仍超出则截断显示。</p>
+          </section>
+
+          <section class="panel" id="panelIdentity" aria-labelledby="panel-identity">
             <div class="panel-head">
               <span class="step-no">03</span>
               <div>
@@ -258,7 +322,7 @@
             </div>
           </section>
 
-          <section class="panel" aria-labelledby="panel-stats">
+          <section class="panel" id="panelStats" aria-labelledby="panel-stats">
             <div class="panel-head">
               <span class="step-no">04</span>
               <div>
@@ -287,7 +351,7 @@
             </div>
           </section>
 
-          <section class="panel" aria-labelledby="panel-skills">
+          <section class="panel" id="panelSkills" aria-labelledby="panel-skills">
             <div class="panel-head">
               <span class="step-no">05</span>
               <div>
@@ -307,7 +371,7 @@
             </button>
           </section>
 
-          <section class="panel" aria-labelledby="panel-ultimate">
+          <section class="panel" id="panelUltimate" aria-labelledby="panel-ultimate">
             <div class="panel-head">
               <span class="step-no">06</span>
               <div>
@@ -320,7 +384,7 @@
 
           <div class="editor-footer">
             <p>作品仅保存在当前设备的浏览器中。清理浏览器数据会同时删除草稿，建议完成卡牌后及时导出 PNG。</p>
-            <p class="credit">卡面模板、素材与字体来自原工具，版权归原权利人；本应用仅供个人学习交流，请勿商用。</p>
+            <p class="credit">角色卡模板、素材与字体来自原工具，版权归原权利人；装备卡题字使用 Ma Shan Zheng（SIL OFL）。本应用仅供个人学习交流，请勿商用。</p>
           </div>
         </form>
       </section>
@@ -385,16 +449,20 @@
             <div class="library-querybar">
               <label class="library-search" for="librarySearch">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m15.2 15.2 4.3 4.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-                <input id="librarySearch" type="search" placeholder="搜索姓名、编号、种类、技能…" autocomplete="off" spellcheck="false">
+                <input id="librarySearch" type="search" placeholder="搜索名称、编号、类别、效果…" autocomplete="off" spellcheck="false">
                 <button class="library-search-clear" type="button" id="librarySearchClear" aria-label="清空搜索" hidden>×</button>
               </label>
               <div class="library-filter-selects">
                 <label class="library-select-wrap">
-                  <span>组别</span>
-                  <select id="libraryGroupFilter" aria-label="按组别筛选">
+                  <span>组别 / 类别</span>
+                  <select id="libraryGroupFilter" aria-label="按组别或装备类别筛选">
                     <option value="all">全部</option>
                     <option value="进攻组">进攻组</option>
                     <option value="防御组">防御组</option>
+                    <option value="武器">武器</option>
+                    <option value="防具">防具</option>
+                    <option value="坐骑">坐骑</option>
+                    <option value="宝物">宝物</option>
                   </select>
                 </label>
                 <label class="library-select-wrap">
@@ -555,8 +623,8 @@
         <section>
           <h3>三步做一张卡</h3>
           <ol class="help-steps">
-            <li><span>1</span><p><strong>选模板、填角色：</strong>选择「原版模板」或「全幅模板」，再选 SR / SSR / UR 等级，输入姓名、编号、种类与属性。</p></li>
-            <li><span>2</span><p><strong>上传透明底立绘：</strong>在卡面上拖动图片调整位置，滚轮或双指缩放。默认 50% 宽度叠加，透明背景 PNG 效果最佳。</p></li>
+            <li><span>1</span><p><strong>选模板、填内容：</strong>选择「原版模板」「全幅模板」或「装备卡」，再选 SR / SSR / UR 等级；角色卡填姓名、编号、种类与属性，装备卡填名称、类别、范围、耐久与效果。</p></li>
+            <li><span>2</span><p><strong>上传卡图：</strong>角色卡推荐透明底立绘，可在卡面上拖动缩放；装备卡建议上传 3:4 竖图，会自动铺满卡面，不需要抠透明底。</p></li>
             <li><span>3</span><p><strong>导出多种格式：</strong>支持 PNG / JPEG / WebP / SVG。原图 886×1181 适合打印与收藏，缩略图 443×591 适合桌游模拟器与社交平台；SVG 的文字是矢量，底图与徽记内嵌为位图。</p></li>
           </ol>
         </section>
@@ -566,16 +634,16 @@
         </section>
         <section>
           <h3>模板与组别</h3>
-          <p><strong>原版模板</strong>保留完整白色卡头、稀有度徽记、组别和姓名；<strong>全幅模板</strong>让卡图铺满整张卡，只在顶部保留姓名和编号。</p>
-          <p>全幅模板会优先把不透明立绘（JPG 或有背景 PNG）铺满卡面；使用透明立绘时，会以当前稀有度主题色作为背景。模板可以逐张卡切换，并会自动保存。</p>
-          <p>在「角色信息」中选择卡面组别「进攻组」或「防御组」；原版模板会在卡面左上方显示组名，右上角显示卡牌编号。</p>
+          <p><strong>原版模板</strong>保留完整白色卡头、稀有度徽记、组别和姓名；<strong>全幅模板</strong>让卡图铺满整张卡，只在顶部保留姓名和编号；<strong>装备卡</strong>把名称、类别、范围、耐久与效果排在左上国风题签，卡图自动铺满整张卡。</p>
+          <p>全幅模板会优先把不透明立绘（JPG 或有背景 PNG）铺满卡面；使用透明立绘时，会以当前稀有度主题色作为背景。装备卡不参与立绘缩放，上传的 3:4 竖图会按 cover 裁切铺满。模板可以逐张卡切换，并会自动保存。</p>
+          <p>在「角色信息」中选择卡面组别「进攻组」或「防御组」；原版模板会在卡面左上方显示组名，右上角显示卡牌编号。装备卡则用「装备类别」的武器 / 防具 / 坐骑 / 宝物作为卡库筛选类别。</p>
         </section>
         <section>
           <h3>卡库分类与整库导出</h3>
           <p>在「我的卡牌」里点「＋ 新建库」创建多个卡库，例如「崩坏」「三国」「联机卡组」。卡片右上角的文件夹按钮可以把卡牌移动到其他库；编辑页的「所属卡库」也可以直接切换。</p>
           <p>选中某个库后，点「导出本库 PNG」，选择文件夹，即可把库内所有卡牌一次性导出为 886×1181 原图 PNG。选「全部卡牌」时可以导出整个卡库。</p>
           <p>删除库不会删除卡牌，库内卡牌会自动转移到另一个库。</p>
-          <p>卡库顶部可以按<strong>姓名、编号、种类或技能</strong>搜索，也可以按<strong>组别</strong>和<strong>稀有度</strong>筛选。筛选后「导出筛选 PNG」只导出当前结果。</p>
+          <p>卡库顶部可以按<strong>名称、编号、类别或效果</strong>搜索，也可以按<strong>组别 / 装备类别</strong>和<strong>稀有度</strong>筛选。筛选后「导出筛选 PNG」只导出当前结果。</p>
           <p>卡库默认按<strong>编号中的数字从小到大</strong>排序；新建的空白编号卡牌会排在最后。</p>
         </section>
         <section>
